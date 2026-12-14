@@ -556,6 +556,58 @@ python -m experiments.visualize_continuous_conditions \
 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_continuous_conditions.py -v
 ```
 
+## 主实验模型对比
+
+论文主表使用 `experiments.run_comparison`，只评估清单列出的已有运行，按清单顺序输出。
+需要递归盘点或重评整个目录时，使用下一节的 `experiments.reevaluate_runs`。
+
+默认清单 [config/comparison/main.yaml](config/comparison/main.yaml) 如下。
+
+```yaml
+experiment_name: main_comparison_v1
+runs:
+  - name: KGLD
+    path: runs/kgld
+  - name: Proposal-C
+    path: runs/proposal_cnn_c
+  - name: Residual-A
+    path: runs/residual_a_short_window
+  - name: Residual-B
+    path: runs/residual_b_short_window
+output_dir: runs/comparison/main_v1
+```
+
+增加已支持的模型时，在 `runs` 中按论文顺序插入一项，填写显示名称 `name` 和
+已有训练目录 `path`。名称和解析后的目录各自不可重复。各运行使用自己的
+`config.yaml` 和 `best.pt`，训练配置可以不同。清单路径、来源路径和输出路径
+均支持绝对路径，相对路径以项目根目录为准。
+
+在项目根目录先检查文件是否齐全。此命令不加载权重、不推理、不创建实验文件。
+`pending` 表示两个文件均存在，`skipped` 会列出缺失文件。
+
+```bash
+python -m experiments.run_comparison --config config/comparison/main.yaml --dry-run
+```
+
+正式评估默认使用 CPU。使用 GPU 时执行以下命令。
+
+```bash
+python -m experiments.run_comparison --config config/comparison/main.yaml --device cuda
+```
+
+默认输出目录为 `runs/comparison/main_v1/`，必须尚不存在，且与来源目录互不嵌套。
+
+- `manifest.yaml` 保存实际生效的输出目录、方法顺序和来源绝对路径。
+- `evaluations/<运行目录名>/` 保存各自的 `metrics.json`、`scores.csv` 和 dev/test 曲线。同名目录自动加编号。
+- `main_results.csv` 和 `main_results.md` 仅收录成功运行的 test 总体指标，运行名称列保留来源路径。CSV 保留原数值精度，Markdown 显示六位小数。
+- `summary.json` 记录清单来源、设备、各运行状态、checkpoint、可用的哈希与轮次、协议版本、失败原因和 traceback。单项失败后继续，出现失败或跳过时主表不完整。
+
+生成新版时可更新清单中的 `experiment_name` 和 `output_dir`。仅更换输出目录也可直接执行以下命令。
+
+```bash
+python -m experiments.run_comparison --output-dir runs/comparison/main_v2 --device cuda
+```
+
 ## 批量重评与论文主结果表
 
 先列出待评估运行（不加载 checkpoint、不推理、不创建输出目录）：

@@ -95,6 +95,12 @@ def reevaluate_runs(runs_dir: str, output_dir: str, device: str = 'cpu',
     if output.exists():
         raise FileExistsError(f'output directory already exists: {output}')
     records = discover_runs(root)
+    return evaluate_records(records, output, device, dry_run=dry_run, runs_dir=str(root))
+
+
+def evaluate_records(records: list[dict], output: Path, device: str, *, dry_run: bool,
+                     **provenance: str) -> dict:
+    """Evaluate ordered records and export successful test rows with batch provenance."""
     # New batch directories may be under runs/, but never inside a source run.
     for record in records:
         if output.is_relative_to(Path(record['source'])):
@@ -103,8 +109,11 @@ def reevaluate_runs(runs_dir: str, output_dir: str, device: str = 'cpu',
         output.mkdir(parents=True, exist_ok=False)
     rows = []
     for record in records:
+        label = record['run']
+        if 'method' in record:
+            label = f"{record['method']} ({record['source']})"
         if record['status'] == 'skipped' or dry_run:
-            print(f"{record['status']}: {record['run']}" +
+            print(f"{record['status']}: {label}" +
                   (f" ({record['reason']})" if record['reason'] else ''), flush=True)
             continue
         source = Path(record['source'])
@@ -117,8 +126,14 @@ def reevaluate_runs(runs_dir: str, output_dir: str, device: str = 'cpu',
                 output_dir=str(destination), device=device,
             )
             metrics = json.loads((evaluated / 'metrics.json').read_text(encoding='utf-8'))
-            method = method_name(metrics['metadata']['config'])
-            row = {'方法': method, '运行名称': record['run']}
+            if 'method' in record:
+                method = record['method']
+                metadata = metrics.get('metadata', {})
+                record['protocol_version'] = metadata.get('protocol_version')
+                record['checkpoint_metadata'] = metadata.get('checkpoint')
+            else:
+                method = method_name(metrics['metadata']['config'])
+            row = {'方法': method, '运行名称': record.get('run_label', record['run'])}
             row.update({label: metrics['test'].get(key) for label, key in TABLE_METRICS})
             rows.append(row)
             record.update(status='success', method=method, output=str(evaluated))
@@ -126,10 +141,10 @@ def reevaluate_runs(runs_dir: str, output_dir: str, device: str = 'cpu',
             # A batch must continue, while preserving the original failure traceback.
             record.update(status='failed', reason=f'{type(exc).__name__}: {exc}',
                           traceback=traceback.format_exc(), output=str(destination))
-        print(f"{record['status']}: {record['run']}" +
+        print(f"{record['status']}: {label}" +
               (f" ({record['reason']})" if record['reason'] else ''), flush=True)
     summary = dict(
-        runs_dir=str(root), output_dir=str(output), device=device, dry_run=dry_run,
+        output_dir=str(output), device=device, dry_run=dry_run, **provenance,
         counts={status: sum(record['status'] == status for record in records)
                 for status in ('pending', 'success', 'skipped', 'failed')},
         runs=records,
