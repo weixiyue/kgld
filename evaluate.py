@@ -65,7 +65,7 @@ def read_evaluation_checkpoint(config_path: str, checkpoint_path: str | None = N
         if canonical_data(requested['data']) != canonical_data(saved['data']):
             raise ValueError('external preprocessing/data settings differ from saved checkpoint')
         raw = saved
-        if checkpoint['model_type'] == 'ocald' and checkpoint['stage'] == 'representation':
+        if get_model_type(checkpoint) == 'ocald' and checkpoint['stage'] == 'representation':
             raise ValueError('representation checkpoint has no trained HIHead; evaluate best.pt')
     flat = {
         key: value

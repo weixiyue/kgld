@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import csv
 import hashlib
 import json
 import pickle
@@ -15,7 +14,6 @@ from typing import Any
 
 import numpy as np
 import torch
-import yaml
 from torch.utils.data import DataLoader
 
 from dataset import NCMAPSSDataset, UnitStratifiedSampler
@@ -23,6 +21,9 @@ from evaluate import run_evaluation
 from models import build_model, get_model_type
 from models.kgld import KGLD
 from models.tcn import W_SUMMARY_DIM
+from utils.checkpoint import save_training_checkpoint
+from utils.experiment import (append_history, create_run_dir, load_training_config,
+                              resolve_run_dir, runtime_metadata, save_config, seed_run)
 from utils.losses import compute_total_loss, masked_recon_loss
 
 
@@ -50,11 +51,10 @@ def train_model(
         Completed epochs, best reconstruction loss, checkpoint path and history.
     """
     settings = _training_config(config)
-    run_dir.mkdir(parents=True, exist_ok=False)
     config = copy.deepcopy(config)
     config.pop('checkpoint_dir', None)
     config.pop('log_dir', None)
-    config['run_dir'] = str(run_dir.resolve())
+    create_run_dir(run_dir, config)
     model_config = config.setdefault('model', {})
     model_config.setdefault('in_features', model.backbone.input_conv.conv.in_channels)
     model_config.setdefault('w_summary_dim', model.decoder.w_summary_dim)
@@ -63,16 +63,13 @@ def train_model(
     logging['log_dir'] = str(run_dir.resolve())
     logging['checkpoint_dir'] = str(run_dir.resolve())
     metadata = config.setdefault('run_metadata', {})
+    metadata.update(runtime_metadata(train_loader.dataset, val_loader.dataset, device))
     metadata.setdefault('seed', None)
     metadata['configured_seed'] = config.get('experiment', {}).get('seed')
     metadata['initial_state_sha256'] = state_digest(model.state_dict())
     metadata['rng_at_training_start'] = rng_digest()
-    metadata['device'] = str(torch.device(device))
-    metadata['torch_num_threads'] = torch.get_num_threads()
     metadata['deterministic_algorithms'] = torch.are_deterministic_algorithms_enabled()
-    (run_dir / 'config.yaml').write_text(
-        yaml.safe_dump(config, sort_keys=False), encoding='utf-8',
-    )
+    save_config(run_dir, config)
     torch_device = torch.device(device)
     model.to(torch_device)
     optimizer = torch.optim.AdamW(
@@ -107,11 +104,7 @@ def train_model(
                     json.dumps(train_loader.batch_sampler.last_batches).encode()).hexdigest(),
             )
             print(json.dumps(row), flush=True)
-        with (run_dir / 'history.csv').open('a', newline='') as file:
-            writer = csv.DictWriter(file, fieldnames=list(row))
-            if not history:
-                writer.writeheader()
-            writer.writerow(row)
+        append_history(run_dir, row, first=not history, echo=False)
         history.append(row)
         scheduler.step()
 
@@ -238,7 +231,7 @@ def save_checkpoint(
     epoch: int,
     best_val_recon: float,
 ) -> None:
-    """Save the existing state-dict checkpoint format without changing keys.
+    """Save selected KGLD weights and their effective training configuration.
 
     Args:
         path: Destination file in an existing checkpoint directory.
@@ -252,13 +245,11 @@ def save_checkpoint(
     """
     model_config = dict(config.get('model', {}))
     model_config['decoder_use_W_summary'] = model.decoder.use_W_summary
-    torch.save(dict(
-        model_state_dict=model.state_dict(), model_config=model_config,
-        decoder_use_W_summary=model.decoder.use_W_summary,
-        run_metadata=dict(config.get('run_metadata', {})),
-        optimizer_state_dict=optimizer.state_dict(), epoch=epoch,
-        best_val_recon=best_val_recon,
-    ), path)
+    save_training_checkpoint(
+        path, model, optimizer, config, model_config=model_config, epoch=epoch,
+        selection='minimum_validation_reconstruction', seed=config.get('run_metadata', {}).get('seed'),
+        decoder_use_W_summary=model.decoder.use_W_summary, best_val_recon=best_val_recon,
+    )
 
 
 def load_checkpoint(path: str | Path, model: KGLD,
@@ -321,6 +312,25 @@ def _training_config(config: dict[str, Any]) -> dict[str, Any]:
     return flat
 
 
+def seed_kgld_cli(config: dict) -> int | None:
+    """Only the CLI owns initialization. Ablation callers control their own RNG."""
+    experiment = config.get('experiment', {})
+    if not isinstance(experiment, dict):
+        raise ValueError('experiment must be a mapping')
+    seed = experiment.get('seed')
+    training_seed = config['training'].get('seed')
+    for value in (seed, training_seed):
+        if value is not None and (type(value) is not int or not 0 <= value < 2**32):
+            raise ValueError('training seed must be an integer in [0, 2**32)')
+    if seed is None:
+        seed = training_seed
+    elif training_seed is not None and seed != training_seed:
+        raise ValueError('experiment.seed and training.seed disagree')
+    if seed is not None:
+        seed_run(seed)
+    return seed
+
+
 def main() -> None:
     """Load an experiment, train its model, evaluate the best checkpoint and log it."""
     parser = argparse.ArgumentParser(description='Train KGLD or a VAE baseline on N-CMAPSS.')
@@ -328,19 +338,11 @@ def main() -> None:
     parser.add_argument('--run-dir', type=Path, help='New run directory; existing paths are rejected')
     args = parser.parse_args()
     config_path = Path(args.config)
-    with config_path.open(encoding='utf-8') as file:
-        config = yaml.safe_load(file)
-    if not isinstance(config, dict):
-        raise ValueError('config file must contain a YAML mapping')
+    config = load_training_config(config_path)
     if get_model_type(config) != 'kgld':
         raise ValueError('use experiments.train_ocald or experiments.train_proposal_cnn for migrated models')
-    for section in ('data', 'training', 'model'):
-        if not isinstance(config.get(section), dict):
-            raise ValueError(f'config must include section {section!r}')
     exp_name = config_path.stem
-    run_dir = args.run_dir or Path('runs') / exp_name
-    if run_dir.exists():
-        raise FileExistsError(f'run directory already exists: {run_dir}')
+    run_dir = resolve_run_dir(config_path, args.run_dir)
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
     print(f'Using device: {device}')
     print(f'Experiment: {exp_name}')
@@ -370,11 +372,11 @@ def main() -> None:
     sampler = UnitStratifiedSampler(train_dataset, k=k, m=m)
     train_loader = DataLoader(train_dataset, batch_sampler=sampler)
     val_loader = DataLoader(val_dataset, batch_size=k * m, shuffle=False)
+    seed = seed_kgld_cli(config)
     model = build_model(config, model_config)
     config['model'] = model_config
     config['run_metadata'] = dict(
-        source_config=str(config_path.resolve()), split_seed=42, sampler_seed=42,
-        processed_data=str(train_dataset.processed_path),
+        source_config=str(config_path.resolve()), seed=seed, split_seed=42, sampler_seed=sampler.random_seed,
     )
     result = train_model(model, train_loader, val_loader, config, device, run_dir=run_dir)
     evaluation_dir = run_evaluation(

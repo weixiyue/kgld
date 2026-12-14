@@ -28,9 +28,30 @@
 参考 `experiments/train_proposal_cnn.py`，用普通训练函数和命令行入口组织模型特有的采样、损失、优化和选模。无监督训练不使用参考 HI 或 RUL 做监督。可按下列顺序复用 `utils/experiment.py`。
 
 1. 若实验采用末轮保存和固定划分，调用 `start_run(config_path, run_dir, model_type, device, smoke)` 取得配置、输出目录、训练集和验证集。它要求 `training.checkpoint_selection: last_epoch` 和 `training.split_seed: 42`，设置随机种子，记录实际设备、缓存、输入维度与设备划分。其他选模协议不能直接沿用这套末轮保存语义。
-2. 补齐依赖数据的结构参数和实际生效的 smoke 限制，再用 `save_config(output, config)` 写入快照。用 `build_model(config, config['model'])` 构建模型，按实验训练，用 `append_history(output, row)` 记录实际损失、轮次和工作量。
+2. 补齐依赖数据的结构参数和实际生效的 smoke 限制，再用 `save_config(output, config)` 写入快照。用 `build_model(config, config['model'])` 构建模型，按实验训练，用 `append_history(output, row, first=first)` 记录实际损失、轮次和工作量。
 3. 在最后一轮调用 `save_experiment_checkpoint(output / 'best.pt', model, optimizer, config, stage, epoch)`。传入真实阶段及已完成轮数。它保存模型和优化器状态、完整配置、模型类型、选择规则、随机种子、缓存路径和运行元数据。
 4. 保持同目录 `config.yaml` 与 checkpoint 一致。`read_evaluation_checkpoint` 校验模型类型、结构和数据配置后采用保存的设置。`load_evaluation_model` 校验输入特征及缓存来源并严格加载权重。知识结构消融另有专用加载流程。
+
+以下片段展示末轮保存入口的调用顺序。片段省略导入、模型专属配置和优化步骤。
+
+```python
+config, output, train, val = start_run(config_path, run_dir, model_type, device, smoke)
+# 在此确定依赖数据的参数，例如固定输入长度。
+save_config(output, config)
+model = build_model(config, config['model']).to(device)
+# 此处按模型协议创建 optimizer，确定 stage 并训练。
+# 在循环内为每条记录调用 append_history，最后一轮完成后保存。
+save_experiment_checkpoint(output / 'best.pt', model, optimizer, config, stage, epoch)
+```
+
+若选模或数据协议不同，按需组合 `utils/experiment.py` 中的 `load_training_config`、
+`resolve_run_dir`、`create_run_dir`、`runtime_metadata(train, val, device)`、
+`save_config` 和 `append_history`。目录只创建一次。记录来源 YAML 和实际种子，
+从已有样本索引收集设备划分，避免为日志提前遍历 DataLoader。
+在真实选模位置调用 `utils.checkpoint.save_training_checkpoint`，用关键字传入
+`epoch`、`selection`、`seed` 和必要的模型专属字段。公共工具只负责保存。
+实际训练种子未知时传 `None`。KGLD CLI 在模型初始化前读取 `experiment.seed`，
+也支持一致的 `training.seed`，直接调用 `train_model` 时仍由调用方控制 RNG。
 
 ## 原始 HI 和可选表征
 

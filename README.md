@@ -662,13 +662,50 @@ OCALD 使用 -score(mu_I)，Proposal-C 使用 Z。
 普通训练和独立评估仍生成 dev/test 曲线；独立评估只保存评估结果及曲线。
 归一化参数保存在 `metrics.json` 的 `metadata.scaling`，完整评估出处和配置保存在 `metadata`，
 不再额外生成 `scaler.json` 或 `evaluation_config.yaml`。已有运行文件保持原样。
-KGLD snapshot 记录实际维度、路径、源配置、已知 seed、初始权重/RNG hash、设备和线程。
-普通入口保留原未固定初始化 seed 的行为：实际 seed 未指定时记录 null，
-YAML 中的 configured_seed 单独记录；配对脚本明确设置 seed=42。
-hash 是审计依据，不等同于保存完整初始化/RNG 状态。
+### 公共训练工具与随机种子
 
-checkpoint 保存 state_dict 字典。新文件保留已有参数 keys 和保存字段；
-旧 checkpoint 原地保留。训练加载函数不完整恢复 scheduler、sampler 和 RNG，
+`utils/experiment.py` 负责读取训练 YAML、检查和创建新目录、收集运行环境与设备划分、
+保存实际配置及追加历史记录。各训练入口自行控制采样、优化、阶段切换、早停与选模。
+新增训练入口可参考[对比模型接入指南](docs/ADDING_BASELINE.md)。
+
+KGLD、VAE 和 cVAE 的 `train.py` 入口可在独立 YAML 中显式指定初始化和训练种子。
+例如在现有 `experiment` 节加入以下字段，保留已有的 `baseline_type` 等设置。
+
+```yaml
+experiment:
+  seed: 17
+```
+
+- `seed` 控制 Python、NumPy 和 PyTorch 的随机初始化。CLI 在构建模型前调用
+  `seed_run`。优先读取 `experiment.seed`，未指定时可用 `training.seed`，
+  两个非空值不一致会报错。支持 0 到 4294967295 的整数。两者均未指定时不重置 RNG，
+  实际训练种子记录为 `null`。直接调用 `train_model` 的消融脚本自行设种并记录。
+- `split_seed` 控制 train/val 设备划分。KGLD 沿用数据集默认值 42，迁移模型要求 42。
+- `sampler_seed` 记录采样的起始种子。KGLD 分层采样器从 42 开始，
+  OCALD、Proposal-C 和 Residual 继续使用各自的 `training.seed` 初始化采样。
+  改变 KGLD 的训练种子不会改变上述划分和采样种子。
+
+`run_metadata` 记录已知的种子、缓存路径、训练和验证设备编号、软件版本与线程数。
+KGLD 还记录初始化权重和训练起点 RNG 摘要，便于核对配对实验。
+
+### Checkpoint 字段和选择策略
+
+`utils/checkpoint.py` 保存调用方选中的状态。新标准文件包含 `model_type`、
+`model_state_dict`、`optimizer_state_dict`、`model_config`、`config`、`epoch`、
+`selection`、`seed`、`run_metadata` 和 `processed_data`。完整配置对应保存时刻，
+训练结束后追加的配对审计信息见运行目录中的 `config.yaml`。
+
+| 模型 | selection | 保存时机和专属信息 |
+| --- | --- | --- |
+| KGLD、VAE、cVAE | `minimum_validation_reconstruction` | 验证重构损失严格下降时更新，保留 `best_val_recon` 和 `decoder_use_W_summary` |
+| KGLD 消融 | `minimum_validation_reconstruction` | 沿用主训练选模，按实验附加变体、阶段报告或专用类型 |
+| OCALD | `last_epoch` | 联合训练取末轮，两阶段另存 `representation.pt`，最终 HI 评估使用 HI 阶段的 `best.pt` |
+| Proposal-C | `last_epoch` | 保存最后一轮及阶段名称 |
+| Residual-A/B | `last_epoch` | 保存末轮权重和 dev 拟合的 `residual_state`，含 PCA 与方向信息 |
+
+历史 KGLD 权重可沿用原配置和显式 checkpoint 路径，缺省模型类型和 `oc_ivae`
+均按 KGLD 家族识别，无需转换文件。新文件请配合对应运行的 `config.yaml` 评估，
+模型结构和数据设置须与保存值一致。训练加载函数不完整恢复 scheduler、sampler 和 RNG，
 没有精确续训 CLI。decoder 仍固定输出 14 个传感器，不支持任意 S。
 
 ## 验证与文档
