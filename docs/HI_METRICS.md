@@ -120,7 +120,7 @@ RUL 仅用于评价，不因此进入无监督训练目标。
 ## 独立线性探测：R²、MAE、RMSE
 
 实现见 [utils/linear_probe.py](../utils/linear_probe.py)，入口为
-`python -m experiments.evaluate_linear_probe`。
+`python -m experiments.probe.evaluate_linear_probe`。
 网络冻结，分别以完整健康表征或最终标量 HI 为输入，仅在训练设备拟合
 `StandardScaler → LinearRegression`，验证设备不参与拟合。
 令 $\hat g_i$ 为线性回归预测、$g_i$ 为参考 HI：

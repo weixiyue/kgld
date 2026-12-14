@@ -19,9 +19,9 @@ import torch
 import yaml
 
 from dataset import NCMAPSSDataset
-from experiments import evaluate_linear_probe as single
-from experiments import run_linear_probe_comparison as batch
-from experiments.run_knowledge_ablation import load_ablation_checkpoint
+from experiments.probe import evaluate_linear_probe as single
+from experiments.probe import run_linear_probe_comparison as batch
+from experiments.ablation.run_knowledge_ablation import load_ablation_checkpoint
 from models import build_model
 from models.vae import build_knowledge_ablation, StandardNormalPrior, PassthroughZcBranch
 from models.kgld import KGLD, PriorNetwork
@@ -68,7 +68,7 @@ def fixtures(root):
             cp.update(model_type=batch.CHECKPOINT_TYPE, variant=variant)
             model = build_knowledge_ablation(config['model'], variant)
         elif variant == 'proposal_cnn_c':
-            proposal = yaml.safe_load((ROOT / 'config/proposal_cnn_c.yaml').read_text())
+            proposal = yaml.safe_load((ROOT / 'config/baselines/proposal_cnn_c.yaml').read_text())
             config.update(model_type='proposal_cnn', source=proposal['source'],
                           model=proposal['model'], training=proposal['training'])
             config['model'].update(in_features=14, window_size=dev.L_max)

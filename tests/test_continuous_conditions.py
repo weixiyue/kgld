@@ -14,8 +14,8 @@ import torch
 import yaml
 
 from dataset import NCMAPSSDataset
-from experiments import visualize_continuous_conditions as continuous
-from experiments import visualize_latent_flight_category as latent
+from experiments.analysis import visualize_continuous_conditions as continuous
+from experiments.analysis import visualize_latent_flight_category as latent
 from models.kgld import KGLD
 from utils.preprocess import construct_u
 

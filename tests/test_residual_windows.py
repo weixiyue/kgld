@@ -47,7 +47,7 @@ class ResidualWindows(unittest.TestCase):
                 h5[f'Y_{split}'] = (23 - a[:, 1])[:, None]
                 pd.DataFrame([dict(unit=u, cycle=c, HI=1 - c / 23) for u in units
                               for c in range(1, 23)]).to_hdf(self.root / f'hi_{split}.h5', key='df')
-        self.config = yaml.safe_load((ROOT / 'config/residual_a_short_window.yaml').read_text())
+        self.config = yaml.safe_load((ROOT / 'config/baselines/residual_a_short_window.yaml').read_text())
         self.config['data'].update(h5_path=str(self.raw), downsample_factor=2,
             processed_dir=str(self.root / 'processed'), cycle_hi_path=str(self.root / 'hi_dev.h5'),
             test_cycle_hi_path=str(self.root / 'hi_test.h5'))
@@ -143,13 +143,13 @@ class ResidualWindows(unittest.TestCase):
     def test_short_window_cli_smokes_and_reload(self):
         for variant in ('a', 'b'):
             with self.subTest(variant=variant):
-                config = yaml.safe_load((ROOT / f'config/residual_{variant}_short_window.yaml').read_text())
+                config = yaml.safe_load((ROOT / f'config/baselines/residual_{variant}_short_window.yaml').read_text())
                 config['data'] = dict(self.config['data'])
                 config['training']['batch_size'] = 7  # synthetic smoke only; formal configs retain 512
                 config['evaluation']['batch_size'] = 127
                 source, output = self.root / f'{variant}.yaml', self.root / variant
                 source.write_text(yaml.safe_dump(config))
-                command = [sys.executable, '-m', 'experiments.train_residual', '--config', str(source),
+                command = [sys.executable, '-m', 'experiments.baselines.train_residual', '--config', str(source),
                            '--run-dir', str(output), '--device', 'cpu', '--threads', '2', '--smoke']
                 result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
                                         env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))

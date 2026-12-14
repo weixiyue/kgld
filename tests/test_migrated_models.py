@@ -30,7 +30,7 @@ def config(name):
     if name == 'ds03_default':
         path = ROOT / 'config/kgld.yaml'
     elif name == 'proposal_cnn_c':
-        path = ROOT / 'config/proposal_cnn_c.yaml'
+        path = ROOT / 'config/baselines/proposal_cnn_c.yaml'
     return yaml.safe_load(path.read_text())
 
 

@@ -12,7 +12,7 @@ import pandas as pd
 
 from dataset import NCMAPSSDataset
 from evaluate import _resolve_main_h5_path, read_evaluation_checkpoint, validate_keys
-from experiments.visualize_latent_flight_category import KEYS, D_COLUMNS, C_COLUMNS
+from experiments.analysis.visualize_latent_flight_category import KEYS, D_COLUMNS, C_COLUMNS
 
 
 def flight_conditions(dataset: NCMAPSSDataset, names: list[str], mean: np.ndarray,

@@ -12,7 +12,7 @@ import torch
 
 from dataset import NCMAPSSDataset
 from evaluate import read_evaluation_checkpoint, load_evaluation_model
-from experiments import visualize_latent_flight_category as visual
+from experiments.analysis import visualize_latent_flight_category as visual
 from test_linear_probe_comparison import fixtures
 from utils.linear_probe import extract_representations
 

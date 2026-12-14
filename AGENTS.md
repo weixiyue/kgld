@@ -10,18 +10,24 @@ Use the minimum complexity needed for the current experiment.
 - Keep data loading, cycle/window construction, collation, and sampling
   in dataset.py.
 - Keep model implementations and necessary model components in models/.
-- Keep experiment configurations in config/ as standalone YAML files.
+- Keep standalone YAML files in config/. Use kgld.yaml for the main model,
+  baselines/ for comparison models, comparison/ for manifests, tuning/ for
+  tuning runs, and history/ for historical configurations.
 - Keep original data in data/raw/ and prepared data in data/processed/.
 - Keep offline data preparation in utils/preprocess.py.
 - Keep reusable utilities in clearly named modules under utils/.
   Do not use utils/ as a dumping ground for unrelated code.
-- Keep experiment orchestration scripts in experiments/, such as
-  experiments/run_w_summary_ablation.py.
+- Group experiments/ by purpose. Use baselines/ for baseline training,
+  comparison/ for main tables and reevaluation, ablation/ for ablations,
+  probe/ for linear probes, analysis/ for representation analysis, and
+  plot/ for figure generation.
 - Experiment scripts should call the training and evaluation entry points
   or their ordinary function interfaces. Do not duplicate training loops,
   inference workflows, or metric calculations.
-- Save configuration snapshots, checkpoints, and results in
-  runs/<experiment_name>/.
+- For new training runs, use runs/training/<method>/<run_id>/ for snapshots,
+  checkpoints, and results. Group other outputs under runs/tuning/,
+  runs/comparison/, runs/ablation/, runs/probe/, runs/analysis/, or
+  runs/figures/ by purpose and version. Leave historical runs in place.
 - Keep research documentation in docs/ and meaningful tests in tests/.
 - Document executable commands in README.md and dependencies in
   requirements.txt.

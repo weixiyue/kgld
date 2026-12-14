@@ -13,7 +13,7 @@ import torch
 
 from dataset import NCMAPSSDataset
 from evaluate import load_evaluation_model, predict_cycles, read_evaluation_checkpoint
-from experiments import visualize_kgld_latent as visual
+from experiments.analysis import visualize_kgld_latent as visual
 from test_linear_probe_comparison import fixtures
 
 

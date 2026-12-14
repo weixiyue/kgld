@@ -12,7 +12,7 @@ import pandas as pd
 import torch
 
 from experiments.plot import plot_latent_summary as summary
-from experiments.visualize_latent_flight_category import project_condition, D_COLUMNS, C_COLUMNS
+from experiments.analysis.visualize_latent_flight_category import project_condition, D_COLUMNS, C_COLUMNS
 
 
 def exports(root):

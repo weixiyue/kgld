@@ -1,6 +1,6 @@
 # 新增对比模型
 
-本文以普通整段 flight 输入为例。下文的 LSTM-AE 和 `lstm_ae` 仅为命名示例，仓库未实现该模型。可运行的参考是 [Proposal-C 训练脚本](../experiments/train_proposal_cnn.py) 和[独立配置](../config/proposal_cnn_c.yaml)。
+本文以普通整段 flight 输入为例。下文的 LSTM-AE 和 `lstm_ae` 仅为命名示例，仓库未实现该模型。可运行的参考是 [Proposal-C 训练脚本](../experiments/baselines/train_proposal_cnn.py) 和[独立配置](../config/baselines/proposal_cnn_c.yaml)。
 
 ## 先确定接入范围
 
@@ -9,8 +9,8 @@
 | `models/<模型>.py` | 实现网络、模型专用计算和必要组件 |
 | `models/__init__.py` | 在 `build_model` 中构建模型，在 `get_method_name` 中返回默认名称 |
 | `models/inference.py` | 增加原始 HI 分支及 `score_description`，按需增加表征分支 |
-| `config/<实验>.yaml` | 独立记录模型、数据、训练和评估设置 |
-| `experiments/train_<模型>.py` | 为需要独立训练流程的模型编写入口 |
+| `config/baselines/<实验>.yaml` | 独立记录模型、数据、训练和评估设置 |
+| `experiments/baselines/train_<模型>.py` | 为需要独立训练流程的模型编写入口 |
 | `tests/` 和 `README.md` | 增加数值、重载和烟雾测试，记录运行命令 |
 | `config/comparison/main.yaml` | 已有训练产物且决定纳入论文主表时再添加 |
 
@@ -25,7 +25,7 @@
 
 ## 训练与 checkpoint
 
-参考 `experiments/train_proposal_cnn.py`，用普通训练函数和命令行入口组织模型特有的采样、损失、优化和选模。无监督训练不使用参考 HI 或 RUL 做监督。可按下列顺序复用 `utils/experiment.py`。
+参考 `experiments/baselines/train_proposal_cnn.py`，用普通训练函数和命令行入口组织模型特有的采样、损失、优化和选模。无监督训练不使用参考 HI 或 RUL 做监督。可按下列顺序复用 `utils/experiment.py`。
 
 1. 若实验采用末轮保存和固定划分，调用 `start_run(config_path, run_dir, model_type, device, smoke)` 取得配置、输出目录、训练集和验证集。它要求 `training.checkpoint_selection: last_epoch` 和 `training.split_seed: 42`，设置随机种子，记录实际设备、缓存、输入维度与设备划分。其他选模协议不能直接沿用这套末轮保存语义。
 2. 补齐依赖数据的结构参数和实际生效的 smoke 限制，再用 `save_config(output, config)` 写入快照。用 `build_model(config, config['model'])` 构建模型，按实验训练，用 `append_history(output, row, first=first)` 记录实际损失、轮次和工作量。
@@ -66,7 +66,7 @@ save_experiment_checkpoint(output / 'best.pt', model, optimizer, config, stage, 
 | OCALD | `health_score` 内部计算负的 HIHead 分数 | 有效步移至前缀后的 `mu_I` |
 | Proposal-C | `encode(x)` 的标量 Z | Z 扩展为单列 |
 
-支持表征提取不会自动加入论文实验。`experiments/evaluate_linear_probe.py` 限制完整 flight 和可用模型类型，并记录表征描述。`experiments/run_linear_probe_comparison.py` 另有变体、划分与 checkpoint 筛选。只有实验设计明确要求纳入新模型时，才相应调整这些规则和测试。
+支持表征提取不会自动加入论文实验。`experiments/probe/evaluate_linear_probe.py` 限制完整 flight 和可用模型类型，并记录表征描述。`experiments/probe/run_linear_probe_comparison.py` 另有变体、划分与 checkpoint 筛选。只有实验设计明确要求纳入新模型时，才相应调整这些规则和测试。
 
 ## 验证并加入主表
 
@@ -77,21 +77,21 @@ save_experiment_checkpoint(output / 'best.pt', model, optimizer, config, stage, 
 ```bash
 python evaluate.py --config runs/proposal_cnn_c/config.yaml \
   --checkpoint runs/proposal_cnn_c/best.pt \
-  --output-dir runs/proposal_cnn_c_eval_v1 --device cpu
+  --output-dir runs/comparison/proposal_cnn_c_v1 --device cpu
 ```
 
 确认 `metrics.json` 中的来源、分数描述和 test 指标后，在 `config/comparison/main.yaml` 的 `runs` 列表中按论文顺序添加一项。以下仅示例，路径应指向已有训练目录。
 
 ```yaml
 - name: LSTM-AE
-  path: runs/lstm_ae
+  path: runs/training/lstm_ae/v1
 ```
 
 名称和来源路径各自唯一。相对路径从项目根目录解析。先检查清单，再用相同的新输出目录执行评估。
 
 ```bash
-python -m experiments.run_comparison --dry-run --output-dir runs/comparison/main_v2
-python -m experiments.run_comparison --device cpu --output-dir runs/comparison/main_v2
+python -m experiments.comparison.run_comparison --dry-run --output-dir runs/comparison/main_v2
+python -m experiments.comparison.run_comparison --device cpu --output-dir runs/comparison/main_v2
 ```
 
 检查 `summary.json` 中的失败和跳过数量。只有成功运行会进入 CSV 和 Markdown 主表。

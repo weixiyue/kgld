@@ -18,7 +18,7 @@ from utils.ablation import (ABLATION_METRICS as METRICS, ablation_loaders, prepa
                             read_baseline, resolve_training_paths, write_ablation_table)
 from utils.experiment import seed_run as seed_model
 
-BASE_CONFIG = Path(__file__).resolve().parents[1] / 'config/kgld.yaml'
+BASE_CONFIG = Path(__file__).resolve().parents[2] / 'config/kgld.yaml'
 VARIANTS = {
     'no_prior': 'w/o conditional prior',
     'no_film': 'w/o FiLM',
@@ -58,7 +58,7 @@ def variant_configs(baseline: dict, output: Path, seed: int) -> dict[str, dict]:
         config.setdefault('logging', {}).update(log_dir=config['run_dir'], checkpoint_dir=config['run_dir'])
         config.setdefault('run_metadata', {}).update(
             seed=seed, variant=variant, split_seed=42, sampler_seed=42,
-            source_config=str(BASE_CONFIG), checkpoint_loader='experiments.run_knowledge_ablation.load_ablation_checkpoint',
+            source_config=str(BASE_CONFIG), checkpoint_loader='experiments.ablation.run_knowledge_ablation.load_ablation_checkpoint',
         )
         check_experiment_parameters(baseline, config)
         configs[variant] = config

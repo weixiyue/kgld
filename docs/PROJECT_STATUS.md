@@ -1,6 +1,6 @@
 # 当前项目状态
 
-更新：2026-10-19。以源码、独立 YAML 和运行快照为准；设计和历史审计不覆盖当前 AGENTS.md。
+目录更新见[实验管理指南](EXPERIMENT_GUIDE.md)。下文保留 2026-10-19 的阶段记录。以源码、独立 YAML 和运行快照为准；设计和历史审计不覆盖当前 AGENTS.md。
 当前使用命令见 [README](../README.md)，实现说明见 [代码走读](CODE_WALKTHROUGH.md)。
 
 ## 已完成的结构重构
@@ -9,7 +9,7 @@
 - train.py 使用普通函数，CLI 与配对实验共用训练循环；没有 Trainer 继承层。
 - evaluate.py 直接处理 cycle 分数表，独立 metrics.py 提供七项指标公式（原六项加 RMSE）。
 - dataset.py 合并数据加载/取样，utils/preprocess.py 保留 N-CMAPSS 处理。
-- 原十份 YAML 内容不变；config/ 新增 OCALD/Proposal-C 四份及 Residual 四份完整独立配置（含两份短窗口），实验入口位于 experiments/。
+- 当前训练入口在 `experiments/baselines/`。Proposal-C 和短窗口 Residual 配置在 `config/baselines/`，OCALD、flight Residual 及 W-summary 沿用 `config/history/` 原始配置。
 - 新运行使用独立 runs 目录，记录配置、best.pt、history、scores 和评估出处。
 - 此前按批准删除旧 tests/、test.py 和空目录；本次新增迁移模型的永久数学与 smoke 测试。
 
@@ -71,8 +71,7 @@ history、最佳权重、optimizer 状态、scores、scaler、指标、对比 CS
 仅新增 processed_data 来源字段；checkpoint hash 保持不变。未进行真实训练或 GPU 验证。
 
 历史 runs/checkpoints、实验日志、源码快照和设计结论保留。
-逐步证据见 REFACTOR_STEP1.md 至 REFACTOR_STEP5.md；旧状态原文保留在
-[history/PROJECT_STATUS_pre_refactor.md](history/PROJECT_STATUS_pre_refactor.md)。
+分步报告见提交 `3cbafb0` 的 `docs/history/REFACTOR_STEP1.md` 至 `REFACTOR_STEP5.md`，旧状态见提交 `dbd0a88` 的 `docs/history/PROJECT_STATUS_pre_refactor.md`。
 
 本次迁移的永久测试入口为 `python -m unittest discover -s tests -v`，8 项通过，
 包含四个 CPU CLI smoke（合成数据，每阶段 1 次更新，完整 dev 缩放和评价）。

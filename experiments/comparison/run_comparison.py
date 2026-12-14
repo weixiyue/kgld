@@ -7,9 +7,9 @@ import re
 
 import yaml
 
-from experiments.reevaluate_runs import evaluate_records
+from experiments.comparison.reevaluate_runs import evaluate_records
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = 'config/comparison/main.yaml'
 
 

@@ -14,8 +14,8 @@ import pandas as pd
 import torch
 
 from evaluate import _resolve_cycle_hi_path, _resolve_main_h5_path, read_reference
-from experiments import evaluate_linear_probe as probe
-from experiments.run_linear_probe_comparison import inspect_run, run_structural_probe
+from experiments.probe import evaluate_linear_probe as probe
+from experiments.probe.run_linear_probe_comparison import inspect_run, run_structural_probe
 
 LABELS = {
     'full': 'KGLD (full)',

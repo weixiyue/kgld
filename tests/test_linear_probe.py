@@ -102,7 +102,7 @@ class LinearProbes(unittest.TestCase):
             with self.subTest(name=name):
                 config = yaml.safe_load((ROOT / {'ds03_default': 'config/kgld.yaml',
                     'ocald_joint': 'config/history/ocald_joint.yaml',
-                    'proposal_cnn_c': 'config/proposal_cnn_c.yaml'}[name]).read_text())
+                    'proposal_cnn_c': 'config/baselines/proposal_cnn_c.yaml'}[name]).read_text())
                 config['model']['in_features'] = 14
                 if name == 'proposal_cnn_c': config['model']['window_size'] = 6
                 model = build_model(config, config['model']).eval()
@@ -147,7 +147,7 @@ class LinearProbes(unittest.TestCase):
                 with self.subTest(name=name):
                     cfg = yaml.safe_load((ROOT / {'ds03_default': 'config/kgld.yaml',
                     'ocald_joint': 'config/history/ocald_joint.yaml',
-                    'proposal_cnn_c': 'config/proposal_cnn_c.yaml'}[name]).read_text())
+                    'proposal_cnn_c': 'config/baselines/proposal_cnn_c.yaml'}[name]).read_text())
                     cfg['data'].update(h5_path=str(raw), downsample_factor=2, val_split=.25,
                         processed_dir=str(root / 'processed'), cycle_hi_path=str(root / 'hi_dev.h5'),
                         test_cycle_hi_path=str(root / 'hi_test.h5'))
@@ -172,7 +172,7 @@ class LinearProbes(unittest.TestCase):
                     baseline = run_evaluation(str(source), str(checkpoint), str(root / f'{name}_public'), 'cpu', save_plots=False)
                     old_metrics = (baseline / 'metrics.json').read_bytes()
                     output = root / f'{name}_probe'
-                    command = [sys.executable, '-m', 'experiments.evaluate_linear_probe', '--config', str(source),
+                    command = [sys.executable, '-m', 'experiments.probe.evaluate_linear_probe', '--config', str(source),
                         '--checkpoint', str(checkpoint), '--output-dir', str(output), '--device', 'cpu', '--threads', '2']
                     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
                                             env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))

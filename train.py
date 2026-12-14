@@ -340,7 +340,7 @@ def main() -> None:
     config_path = Path(args.config)
     config = load_training_config(config_path)
     if get_model_type(config) != 'kgld':
-        raise ValueError('use experiments.train_ocald or experiments.train_proposal_cnn for migrated models')
+        raise ValueError('use the corresponding experiments.baselines entry point: train_ocald, train_proposal_cnn or train_residual')
     exp_name = config_path.stem
     run_dir = resolve_run_dir(config_path, args.run_dir)
     device = 'cuda' if torch.cuda.is_available() else 'cpu'

@@ -1,7 +1,6 @@
 # 当前代码走读
 
-更新：2026-10-19。本文描述简化重构后的实现，旧走读保留在
-[history/CODE_WALKTHROUGH_pre_refactor.md](history/CODE_WALKTHROUGH_pre_refactor.md)。
+本文以 2026-10-19 的走读为基础，入口路径已更新。历史版本可在 Git 提交 `dbd0a88` 的 `docs/history/CODE_WALKTHROUGH_pre_refactor.md` 中查阅。
 入口与环境准备见 [README](../README.md)。
 
 ## 阅读顺序与职责
@@ -17,16 +16,16 @@
 | models/ocald.py | 有效前缀适配、原 GRU/MLP/HIHead、flight 求和 ELBO/排序/L2 |
 | models/proposal_cnn.py | 时间优先 Flatten 的 Proposal-C、unmasked MAE 和 batch Pearson |
 | models/residual.py | Residual-A/B、磁盘窗口残差、普通 PCA、10窗口定向、flight 均值 |
-| experiments/train_residual.py | train-unit 健康段 flight/window MAE、完整 dev PCA、公共 flight 评价 |
+| experiments/baselines/train_residual.py | train-unit 健康段 flight/window MAE、完整 dev PCA、公共 flight 评价 |
 | utils/optimizers.py | Proposal-C/Residual 共用 Keras Adam epsilon-hat 更新 |
 | utils/experiment.py | 新模型实际配置快照、history、完整 checkpoint 保存 |
 | utils/losses.py | 单项数学损失、三阶段聚合及 KL annealing |
 | train.py | 训练/验证、AdamW/LR、best selection、checkpoint、history/审计 |
 | evaluate.py | 推理、flight 关联、dev-only scaler、评估和导出 |
-| experiments/evaluate_linear_probe.py | 独立带标签线性探测、训练设备拟合、测试设备评价 |
+| experiments/probe/evaluate_linear_probe.py | 独立带标签线性探测、训练设备拟合、测试设备评价 |
 | utils/linear_probe.py | mu_d/mu_I/Z确定性提取、键表/划分验证、StandardScaler+OLS及R²诊断 |
 | utils/metrics.py | 七项指标（含 RMSE）、聚合方式、非有限值诊断 |
-| experiments/ | 配对初始化、内存采样记录、调度、一致性检查与比较 |
+| experiments/ablation/run_w_summary_ablation.py | 配对初始化、内存采样记录、调度、一致性检查与比较 |
 
 ## 数据链路
 
@@ -125,7 +124,7 @@ run_evaluation() 默认生成 dev/test 曲线；配对脚本传入 save_plots=Fa
 
 ## 两个迁移模型入口
 
-experiments.train_ocald 保留独立两阶段与联合流程，experiments.train_proposal_cnn 保留独立 CNN 目标；
+experiments.baselines.train_ocald 保留独立两阶段与联合流程，experiments.baselines.train_proposal_cnn 保留独立 CNN 目标；
 不经过原 train_model 的 KGLD loss、scheduler、分层 sampler 或验证重构选模。
 Dataset 的数据缓存和 unit split 共用，OCALD 仅重排左右 padding，CNN 原样读取固定长度 X/W。
 评价 predict_cycles 按具体模型提取 -score(mu_I)、Z 或原 hi_raw，不要求伪造统一 forward 字段。

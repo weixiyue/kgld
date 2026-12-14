@@ -12,8 +12,8 @@ import pandas as pd
 import torch
 
 from evaluate import validate_keys
-from experiments.visualize_kgld_latent import COLORS, RTOL, ATOL
-from experiments.visualize_latent_flight_category import KEYS, D_COLUMNS, C_COLUMNS
+from experiments.analysis.visualize_kgld_latent import COLORS, RTOL, ATOL
+from experiments.analysis.visualize_latent_flight_category import KEYS, D_COLUMNS, C_COLUMNS
 
 
 def load_points(health_dir: Path, operating_dir: Path) -> tuple[pd.DataFrame, np.ndarray, dict]:

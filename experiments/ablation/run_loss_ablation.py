@@ -17,7 +17,7 @@ from utils.ablation import (ABLATION_METRICS as METRICS, ablation_loaders, prepa
                             read_baseline, resolve_training_paths, write_ablation_table)
 from utils.experiment import seed_run
 
-BASE_CONFIG = Path(__file__).resolve().parents[1] / 'config/kgld.yaml'
+BASE_CONFIG = Path(__file__).resolve().parents[2] / 'config/kgld.yaml'
 EXPECTED_LOSS_WEIGHTS = dict(
     beta_d=0.1, beta_c=0.25, lambda_hsic=1.0, lambda_mono=10, lambda_spearman=0.5,
     ranking_margin=0.01, ranking_delta_t=3, spearman_tau=0.1,

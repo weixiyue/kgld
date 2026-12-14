@@ -19,7 +19,7 @@ from models.kgld import KGLD
 from train import state_digest, train_model
 from utils.experiment import seed_run, save_config
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 METRIC_KEYS = ('mae', 'rmse', 'mape', 'monotonicity', 'trendability', 'fc', 'mi')
 
 

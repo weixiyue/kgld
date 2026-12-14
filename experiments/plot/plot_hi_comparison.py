@@ -1,9 +1,9 @@
 """Plot one test engine in four panels. Requires: pandas, numpy, matplotlib.
 
 Example:
-python plot_hi_comparison.py --unit 12 --kgld kgld.csv \
+python -m experiments.plot.plot_hi_comparison --unit 12 --kgld kgld.csv \
     --proposal-c proposal_c.csv --residual-a residual_a.csv \
-    --residual-b residual_b.csv --output figures/hi_unit12
+    --residual-b residual_b.csv --output runs/figures/main/v1/hi_unit12
 
 The CSV files must contain split, unit, cycle, hi, hi_gt. Markdown artifacts
 and HTML character references shown in the supplied example are tolerated.

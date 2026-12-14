@@ -8,8 +8,8 @@ from unittest.mock import patch
 
 import yaml
 
-from experiments.run_comparison import load_manifest, run_comparison
-from experiments.reevaluate_runs import TABLE_COLUMNS
+from experiments.comparison.run_comparison import load_manifest, run_comparison
+from experiments.comparison.reevaluate_runs import TABLE_COLUMNS
 
 
 class Comparison(unittest.TestCase):
@@ -17,7 +17,7 @@ class Comparison(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        root = patch('experiments.run_comparison.ROOT', self.root)
+        root = patch('experiments.comparison.run_comparison.ROOT', self.root)
         root.start()
         self.addCleanup(root.stop)
         self.config = self.root / 'config/main.yaml'
@@ -74,7 +74,7 @@ class Comparison(unittest.TestCase):
         (self.root / 'z/same/best.pt').unlink()
         (self.root / 'bad/config.yaml').unlink()
         before = set(self.root.rglob('*'))
-        with patch('experiments.reevaluate_runs.run_evaluation') as evaluate, patch('torch.load') as load:
+        with patch('experiments.comparison.reevaluate_runs.run_evaluation') as evaluate, patch('torch.load') as load:
             summary = run_comparison(self.config, dry_run=True)
             evaluate.assert_not_called()
             load.assert_not_called()
@@ -100,7 +100,7 @@ class Comparison(unittest.TestCase):
 
     def test_exports_and_failure_isolation(self):
         output = self.root / 'override'
-        with patch('experiments.reevaluate_runs.run_evaluation', side_effect=self.fake_evaluate) as evaluate:
+        with patch('experiments.comparison.reevaluate_runs.run_evaluation', side_effect=self.fake_evaluate) as evaluate:
             summary = run_comparison(self.config, output_dir=output)
         self.assertEqual([call.kwargs['checkpoint_path'] for call in evaluate.call_args_list],
                          [str(self.root / r['path'] / 'best.pt') for r in self.runs])

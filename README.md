@@ -24,12 +24,16 @@ python -m pip install -r requirements.txt
 
 ## 目录
 
+[实验管理指南](docs/EXPERIMENT_GUIDE.md) 说明配置选择、运行命名、历史来源和结果追溯。
+从项目根目录用 `python -m experiments.<分类>.<模块>` 启动实验。
+
 ```text
 train.py                       # 训练 CLI 和共享普通函数
 evaluate.py                    # cycle 推理、标签关联、dev-only 缩放与导出
 dataset.py                     # flight/window Dataset、unit/cycle 划分与 sampler
 models/
-    kgld.py                 # 模型装配、分支、FiLM、conditional prior、HI head
+    inference.py               # 批量 HI 和表征提取
+    kgld.py                    # 模型装配、分支、FiLM、conditional prior、HI head
     tcn.py                     # causal encoder 与 non-causal decoder
     vae.py                     # 两个已有 baseline 的差异组件
     ocald.py                   # 原 8D I/C OCALD、padding 适配及模型专属损失
@@ -41,18 +45,31 @@ utils/
     losses.py                 # 重构、KL、HSIC、ranking、soft Spearman
     metrics.py                # 独立指标公式
     experiment.py             # 新实验共用的配置快照、history 与 checkpoint 保存
+    checkpoint.py             # 训练状态和选模信息
+    ablation.py               # 消融准备与结果表
+    linear_probe.py           # 冻结表征与线性探测
     optimizers.py             # 迁移 CNN 共用的 Keras Adam 数值语义
-config/                       # 全部独立实验 YAML
-experiments/                  # 独立新模型训练入口及 W-summary 配对实验
+config/
+    kgld.yaml                 # 正式基准
+    baselines/                # 对比模型
+    comparison/               # 对比清单
+    tuning/                   # 调参
+    history/                  # 仍被使用的历史配置
+experiments/
+    baselines/                # 对比模型训练
+    comparison/               # 清单比较与递归重评
+    ablation/                 # 损失、知识和 W-summary 消融
+    probe/                    # Linear Probe
+    analysis/                 # 潜变量与工况分析
+    plot/                     # 论文绘图
 tests/                        # 模型数学、采样、重载与端到端合成 smoke
 data/raw/                     # 原有符号链接
 data/processed/               # 可复用的预处理 HDF5，Git 忽略
 runs/                         # 新运行配置、checkpoint、history 和评估结果
-checkpoints/                  # 既有 checkpoint，原地保留
 docs/                         # 当前说明、设计和历史验证资料
 ```
 
-当前 `data/raw` 链接到 `/home/xiyue/CodeSpace/raw/`。保留链接及其目标，不递归移动、删除或复制原始数据。
+`data/raw` 是原始数据符号链接。保留链接及其目标，不递归移动、删除或复制原始数据。
 当前可用的是 DS03 主文件与 dev/test cycle-HI 文件；DS02 主文件缺失。
 
 ## 数据预处理
@@ -82,11 +99,14 @@ Dataset 只加载所选 unit 的已处理张量到内存，取样时不再重复
 ## 训练与评估
 
 从仓库根目录运行。每个新训练必须使用不存在的目录；默认名称来自配置文件名。
-既有同名历史 runs 不会被覆盖，使用 `--run-dir` 明确指定新名称。
+新训练显式指定 `--run-dir runs/training/<method>/<run_id>`，已有目录不覆盖。
+版本用 `v1`、`v2` 等，只有实际训练种子固定为 42 时才用 `v1_seed42`。
+调参、对比、消融、探测、分析和论文图片分别写入 `runs/` 下的 `tuning/`、
+`comparison/`、`ablation/`、`probe/`、`analysis/`、`figures/`。历史运行继续原位读取。
 
 ```bash
 python train.py --config config/kgld.yaml \
-  --run-dir runs/kgld_new
+  --run-dir runs/training/kgld/v1
 ```
 
 训练按 validation reconstruction 选择最佳 checkpoint，再自动评估全部 dev 和 test。
@@ -95,16 +115,16 @@ HI 标签不进入训练目标，test 不参与模型选择。
 独立重评使用新的输出目录；配置快照可定位同一运行的 `best.pt`：
 
 ```bash
-python evaluate.py --config runs/kgld_new/config.yaml \
-  --output-dir runs/kgld_new/reevaluation --device cpu --threads 2
+python evaluate.py --config runs/training/kgld/v1/config.yaml \
+  --output-dir runs/comparison/kgld_v1 --device cpu --threads 2
 ```
 
 旧 checkpoint 使用显式路径，无需修改或迁移权重：
 
 ```bash
-python evaluate.py --config config/history/exp_tuning_mono_weight.yaml \
-  --checkpoint checkpoints/exp_tuning_mono_weight/best_model.pt \
-  --output-dir runs/exp_tuning_mono_weight_legacy_check --device cpu --threads 2
+python evaluate.py --config runs/kgld/config.yaml \
+  --checkpoint runs/kgld/best.pt \
+  --output-dir runs/comparison/kgld_legacy_v1 --device cpu --threads 2
 ```
 
 查询参数不会启动训练或推理：
@@ -112,7 +132,7 @@ python evaluate.py --config config/history/exp_tuning_mono_weight.yaml \
 ```bash
 python train.py --help
 python evaluate.py --help
-python -m experiments.run_w_summary_ablation --help
+python -m experiments.ablation.run_w_summary_ablation --help
 ```
 
 ## 模型、配置和后续实验
@@ -130,7 +150,7 @@ python -m experiments.run_w_summary_ablation --help
 现有 YAML 全部保持数值与独立实验身份，包括各自的早停和 loss 权重差异；没有额外统一或调参。
 历史 `postprocess.ewma_alpha` 不应用到当前评估，部分 logging 字段保留原记录用途。
 
-后续新增模型放在 `models/`，新增实验放在独立 `config/*.yaml`；
+后续新增模型放在 `models/`，新增实验放在独立 `config/baselines/*.yaml`；
 共享训练/评估部分继续调用普通函数。模型特有目标和 HI 构造按实际差异扩展，
 不要求新模型伪造 KGLD 的 12 个字段，不提前引入 registry 或通用 Trainer。
 批量脚本只调度、审计和汇总，不复制训练循环与指标计算。
@@ -145,11 +165,11 @@ python -m experiments.run_w_summary_ablation --help
 | [ocald_original](config/history/ocald_original.yaml) | 表示 100 轮后冻结，只训练 HIHead 100 轮；I/C 各 8 维 |
 | [ocald_joint](config/history/ocald_joint.yaml) | 联合 100 轮；KL 各 1、排序 10、头部 L2=1e-4 |
 | [ocald_joint_decoder_w](config/history/ocald_joint_decoder_w.yaml) | 同上，显式开启 decoder W 输入 |
-| [proposal_cnn_c](config/proposal_cnn_c.yaml) | CNN + batch Pearson C；Adam 1e-4、batch 20、50 轮 |
+| [proposal_cnn_c](config/baselines/proposal_cnn_c.yaml) | CNN + batch Pearson C；Adam 1e-4、batch 20、50 轮 |
 | [residual_a](config/history/residual_a.yaml) | 旧 flight 配置，已有训练数值保留 |
 | [residual_b](config/history/residual_b.yaml) | 旧 flight 配置，已有训练数值保留 |
-| [residual_a_short_window](config/residual_a_short_window.yaml) | X/W 重构，长度50/stride1；健康段窗口 MAE、20轮 |
-| [residual_b_short_window](config/residual_b_short_window.yaml) | 仅 W 预测 X；相同窗口、训练与 flight 评价协议 |
+| [residual_a_short_window](config/baselines/residual_a_short_window.yaml) | X/W 重构，长度50/stride1；健康段窗口 MAE、20轮 |
+| [residual_b_short_window](config/baselines/residual_b_short_window.yaml) | 仅 W 预测 X；相同窗口、训练与 flight 评价协议 |
 
 实际迁移来源固定为 [kgld 4f9e53cd3623b5cf0311d594fd7efcd4bec88206](https://github.com/weixiyue/kgld/tree/4f9e53cd3623b5cf0311d594fd7efcd4bec88206)
 的 model.py、losses.py、train.py 与对应三份配置，以及
@@ -170,16 +190,16 @@ Proposal-C 保留通道 [128,64,32,16]、kernel 85、same/ReLU，按 Keras 时�
 源 eval_utils.py 的函数签名缺逗号，只迁移已核对算法，不复制其训练/评价工具。
 
 ```bash
-python -m experiments.train_ocald --config config/history/ocald_original.yaml \
-  --run-dir runs/ocald_original_seed42 --device cpu --threads 2
-python -m experiments.train_ocald --config config/history/ocald_joint.yaml \
-  --run-dir runs/ocald_joint_seed42 --device cpu --threads 2
-python -m experiments.train_ocald --config config/history/ocald_joint_decoder_w.yaml \
-  --run-dir runs/ocald_joint_decoder_w_seed42 --device cpu --threads 2
-python -m experiments.train_proposal_cnn --config config/proposal_cnn_c.yaml \
-  --run-dir runs/proposal_cnn_c_seed42 --device cpu --threads 2
-python evaluate.py --config runs/proposal_cnn_c_seed42/config.yaml \
-  --output-dir runs/proposal_cnn_c_seed42/reevaluation --device cpu --threads 2
+python -m experiments.baselines.train_ocald --config config/history/ocald_original.yaml \
+  --run-dir runs/training/ocald/v1_seed42 --device cpu --threads 2
+python -m experiments.baselines.train_ocald --config config/history/ocald_joint.yaml \
+  --run-dir runs/training/ocald_joint/v1_seed42 --device cpu --threads 2
+python -m experiments.baselines.train_ocald --config config/history/ocald_joint_decoder_w.yaml \
+  --run-dir runs/training/ocald_joint_decoder_w/v1_seed42 --device cpu --threads 2
+python -m experiments.baselines.train_proposal_cnn --config config/baselines/proposal_cnn_c.yaml \
+  --run-dir runs/training/proposal_cnn_c/v1_seed42 --device cpu --threads 2
+python evaluate.py --config runs/training/proposal_cnn_c/v1_seed42/config.yaml \
+  --output-dir runs/comparison/proposal_cnn_c_v1 --device cpu --threads 2
 ```
 
 新入口默认 CPU，可显式选择 cuda；每次必须使用新目录。加 `--smoke` 后每阶段 1 轮、最多 1 次更新，
@@ -203,7 +223,7 @@ Dataset 只保存 (flight, start) 索引并按需切片，不物化全部重叠�
 公共 flight 缓存和新变长缓存均保留在 data/processed/，可用以下命令提前准备：
 
 ```bash
-python -m utils.preprocess --config config/residual_a_short_window.yaml
+python -m utils.preprocess --config config/baselines/residual_a_short_window.yaml
 ```
 
 网络仅更新 train 设备 cycle<=20 的窗口，不使用 hs/HI/RUL；样本级 shuffle 后组 batch。
@@ -219,27 +239,27 @@ checkpoint 保存数值 PCA 参数、方向、完整 dev flight 键、窗口键�
 这是采用 KGLD 归一化的短窗口适配版，**不是原论文完整数据协议复现**。
 
 ```bash
-python -m experiments.train_residual --config config/residual_a_short_window.yaml \
-  --run-dir runs/residual_a_short_window_seed42 --device cuda --threads 2
-python -m experiments.train_residual --config config/residual_b_short_window.yaml \
-  --run-dir runs/residual_b_short_window_seed42 --device cuda --threads 2
-python evaluate.py --config runs/residual_a_short_window_seed42/config.yaml \
-  --output-dir runs/residual_a_short_window_seed42/reevaluation --device cuda --threads 2
+python -m experiments.baselines.train_residual --config config/baselines/residual_a_short_window.yaml \
+  --run-dir runs/training/residual_a/v1_seed42 --device cuda --threads 2
+python -m experiments.baselines.train_residual --config config/baselines/residual_b_short_window.yaml \
+  --run-dir runs/training/residual_b/v1_seed42 --device cuda --threads 2
+python evaluate.py --config runs/training/residual_a/v1_seed42/config.yaml \
+  --output-dir runs/comparison/residual_a_v1 --device cuda --threads 2
 ```
 
 入口默认 CPU；加 `--device cpu --smoke` 只做1轮、最多1个健康段 batch，PCA/评价仍用完整 dev/test。
 history 记录健康 flight 数、候选窗口数、更新步数/累计步数、实际抽样数、MAE 及耗时。
 每次使用新目录，拒绝覆盖既有结果；旧 flight 模式按每设备前后10个 flight 定向，保持历史语义。
 
-独立线性探测入口（使用参考 HI 标签的表征评价，**不属于公共 HI 七项指标**）：
+以下示例读取既有 KGLD、Proposal-C 以及上文训练完成的 OCALD。独立线性探测入口（使用参考 HI 标签的表征评价，**不属于公共 HI 七项指标**）：
 
 ```bash
-python -m experiments.evaluate_linear_probe --config runs/ds03_default/config.yaml \
-  --output-dir runs/ds03_default/linear_probe --device cuda --threads 2
-python -m experiments.evaluate_linear_probe --config runs/ocald_original/config.yaml \
-  --output-dir runs/ocald_original/linear_probe --device cuda --threads 2
-python -m experiments.evaluate_linear_probe --config runs/proposal_cnn_c/config.yaml \
-  --output-dir runs/proposal_cnn_c/linear_probe --device cuda --threads 2
+python -m experiments.probe.evaluate_linear_probe --config runs/kgld/config.yaml \
+  --output-dir runs/probe/kgld/v1 --device cuda --threads 2
+python -m experiments.probe.evaluate_linear_probe --config runs/training/ocald/v1_seed42/config.yaml \
+  --output-dir runs/probe/ocald/v1 --device cuda --threads 2
+python -m experiments.probe.evaluate_linear_probe --config runs/proposal_cnn_c/config.yaml \
+  --output-dir runs/probe/proposal_cnn_c/v1 --device cuda --threads 2
 ```
 
 默认读取运行快照对应的 best.pt，可用 `--checkpoint` 指定其他已确认权重；输出目录必须尚不存在。
@@ -271,7 +291,7 @@ val=[6,9]，test=[10,11,12,13,14,15]，分别516/147/438个cycle；该集合不�
 
 ## W-summary 配对消融
 
-`experiments.run_w_summary_ablation` 检验解码器接收 W-summary 对 HI 的影响。
+`experiments.ablation.run_w_summary_ablation` 检验解码器接收 W-summary 对 HI 的影响。
 两组仅切换 `decoder_use_W_summary`，共享 seed 42 初始化的参数和初始化后的训练 RNG 状态。
 脚本核对初始权重摘要，再对两组共同完成的每一轮比较实际采样的 `batch_sha256`、
 训练前后与验证后的 RNG 摘要以及学习率。任一项不一致或指标非有限都会终止配对。
@@ -279,19 +299,18 @@ val=[6,9]，test=[10,11,12,13,14,15]，分别516/147/438个cycle；该集合不�
 从项目根目录运行以下命令。
 
 ```bash
-python -m experiments.run_w_summary_ablation \
-  --output-dir runs/w_summary_pair_new --device cpu --threads 2
+python -m experiments.ablation.run_w_summary_ablation \
+  --output-dir runs/ablation/w_summary/v1 --device cpu --threads 2
 ```
 
 该命令会执行两次真实训练。运行前需备齐 `config/history/` 中的
 `exp_tuning_mono_weight.yaml`、`exp_tuning_mono_weight_w_summary_seed42.yaml`
-和 `exp_tuning_mono_weight_no_w_summary_seed42.yaml`。当前工作区缺少这三份历史配置，
-测试使用临时合成配置验证配对行为。
+和 `exp_tuning_mono_weight_no_w_summary_seed42.yaml`。这三份文件按原始 Git 内容恢复。自动测试使用临时合成配置验证配对行为。
 
 每次配对实验保存 13 个文件：
 
 ```text
-runs/<experiment_name>/
+runs/ablation/w_summary/v1/
     comparison.csv
     comparison_curves_dev.png
     comparison_curves_test.png
@@ -320,16 +339,16 @@ runs/<experiment_name>/
 不训练或微调网络，不改写 checkpoint 和原运行结果。
 
 ```bash
-python -m experiments.run_linear_probe_comparison \
+python -m experiments.probe.run_linear_probe_comparison \
   --run-dirs runs/kgld \
-    runs/knowledge_ablation_seed42/no_prior \
-    runs/knowledge_ablation_seed42/no_film \
-    runs/knowledge_ablation_seed42/no_prior_no_film \
-    runs/loss_ablation_seed42/no_hsic \
-    runs/loss_ablation_seed42/no_pairwise \
-    runs/loss_ablation_seed42/no_spearman \
+    runs/knowledge_ablation/no_prior \
+    runs/knowledge_ablation/no_film \
+    runs/knowledge_ablation/no_prior_no_film \
+    runs/loss_ablation/no_hsic \
+    runs/loss_ablation/no_pairwise \
+    runs/loss_ablation/no_spearman \
     runs/proposal_cnn_c \
-  --output-dir runs/linear_probe_comparison_seed42 --device cuda --dry-run
+  --output-dir runs/probe/comparison/v1 --device cuda --dry-run
 ```
 
 正式批量探测去掉 `--dry-run`，只列出实际存在、已训练完成的运行目录；输出根目录必须不存在。
@@ -358,16 +377,16 @@ PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_linear_pr
 
 ## Knowledge ablation 独立线性探测
 
-独立文件名为 `experiments/run_knowledge_ablation_linear_prob.py`（按此拼写），
+独立入口为 `experiments/probe/run_knowledge_ablation_linear_probe.py`，
 仅比较完整 KGLD 和三个知识机制消融，复用已有严格加载及单次线性探测流程，不训练网络。
 
 ```bash
-python -m experiments.run_knowledge_ablation_linear_prob \
+python -m experiments.probe.run_knowledge_ablation_linear_probe \
   --run-dirs runs/kgld \
     runs/knowledge_ablation/no_prior \
     runs/knowledge_ablation/no_film \
     runs/knowledge_ablation/no_prior_no_film \
-  --output-dir runs/knowledge_ablation_linear_prob --device cuda --dry-run
+  --output-dir runs/probe/knowledge_ablation/v1 --device cuda --dry-run
 ```
 
 正式运行去掉 `--dry-run`；输出目录必须不存在。dry-run 只核对 checkpoint 元数据、已有缓存设备键、
@@ -383,7 +402,7 @@ fit/val/test 设备，以及参考 HI 的路径/键值摘要和行序推定限�
 本入口不会改写原批量探测脚本及其报告。
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_knowledge_ablation_linear_prob.py -v
+PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_knowledge_ablation_linear_probe.py -v
 ```
 
 ## 消融实验的公共流程
@@ -407,10 +426,10 @@ Markdown 保留六位小数。值为 null 时 CSV 留空，Markdown 显示 `—`
 `no_prior_no_film`，不重跑完整 KGLD，也不读取历史 VAE/cVAE 或完整模型运行配置。
 
 ```bash
-python -m experiments.run_knowledge_ablation \
-  --output-dir runs/knowledge_ablation_seed42 --seed 42 --device cuda --dry-run
-python -m experiments.run_knowledge_ablation \
-  --output-dir runs/knowledge_ablation_seed42 --seed 42 --device cuda
+python -m experiments.ablation.run_knowledge_ablation \
+  --output-dir runs/ablation/knowledge/v1 --seed 42 --device cuda --dry-run
+python -m experiments.ablation.run_knowledge_ablation \
+  --output-dir runs/ablation/knowledge/v1 --seed 42 --device cuda
 ```
 
 `--dry-run` 列出三组变体、配置差异和目录，不加载数据或模型、不创建结果。
@@ -441,10 +460,10 @@ PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_knowledge
 `ranking_delta_t=3`、`spearman_tau=0.1`；不符则报错，不自动覆盖。
 
 ```bash
-python -m experiments.run_loss_ablation \
-  --output-dir runs/loss_ablation_seed42 --seed 42 --device cuda --dry-run
-python -m experiments.run_loss_ablation \
-  --output-dir runs/loss_ablation_seed42 --seed 42 --device cuda
+python -m experiments.ablation.run_loss_ablation \
+  --output-dir runs/ablation/loss/v1 --seed 42 --device cuda --dry-run
+python -m experiments.ablation.run_loss_ablation \
+  --output-dir runs/ablation/loss/v1 --seed 42 --device cuda
 ```
 
 根目录必须不存在。依次从头训练 `no_hsic`、`no_pairwise`、`no_spearman`，
@@ -471,14 +490,14 @@ PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_loss_abla
 
 ### 新增消融变体
 
-- **损失消融** 在 `experiments/run_loss_ablation.py` 的 `VARIANTS` 中把变体名映射到已有损失权重。
+- **损失消融** 在 `experiments/ablation/run_loss_ablation.py` 的 `VARIANTS` 中把变体名映射到已有损失权重。
   检查 `variant_configs()` 和 `check_variant_parameters()` 仍能保证只有目标权重归零。
   补充目标项与梯度测试，并核对选中轮次所在的调度阶段。
-- **知识消融** 在 `experiments/run_knowledge_ablation.py` 的 `VARIANTS` 中登记名称，
+- **知识消融** 在 `experiments/ablation/run_knowledge_ablation.py` 的 `VARIANTS` 中登记名称，
   在 `models/vae.py` 的 `build_knowledge_ablation()` 中定义模块替换。验证共享权重初始化、
   条件输入、KL 项和专属 checkpoint 重载。
 - 新增变体后先执行对应的 `--dry-run`。若还要加入 Linear Probe 对比，
-  独立检查 `experiments/run_linear_probe_comparison.py` 的变体筛选与权重校验规则。
+  独立检查 `experiments/probe/run_linear_probe_comparison.py` 的变体筛选与权重校验规则。
 
 ## 二维退化潜在空间与 HI 投影
 
@@ -486,9 +505,9 @@ PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_loss_abla
 不能根据测试表现或目录时间选择。本次已由用户确认使用 `runs/kgld/best.pt`（epoch 198）：
 
 ```bash
-python -m experiments.visualize_kgld_latent \
+python -m experiments.analysis.visualize_kgld_latent \
   --config runs/kgld/config.yaml --checkpoint runs/kgld/best.pt \
-  --output-dir runs/kgld_latent_visualization --device cpu --batch-size 32 --threads 2
+  --output-dir runs/analysis/latent/v1 --device cpu --batch-size 32 --threads 2
 ```
 
 输出目录必须不存在。入口复用公共缓存、确定性表征提取、原始分数推理及参考 HI 键关联，
@@ -520,9 +539,9 @@ PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_kgld_late
 Fc 配色及各自等比例坐标轴；不添加 HI 箭头，不强制共享数值范围。
 
 ```bash
-python -m experiments.visualize_latent_flight_category \
+python -m experiments.analysis.visualize_latent_flight_category \
   --config runs/kgld/config.yaml --checkpoint runs/kgld/best.pt \
-  --output-dir runs/kgld_latent_flight_category --device cpu --batch-size 32 --threads 2
+  --output-dir runs/analysis/flight_category/v1 --device cpu --batch-size 32 --threads 2
 ```
 
 输出目录必须不存在。保存 `latent_features.csv`（完整 dev/test 均值与键）、
@@ -552,9 +571,9 @@ HI 投影和 PCA 拟合键；不重新推理或拟合。
 
 ```bash
 python -m experiments.plot.plot_latent_summary \
-  --health-dir runs/kgld_latent_visualization \
-  --operating-dir runs/kgld_latent_flight_category \
-  --output-dir runs/kgld_latent_summary
+  --health-dir runs/analysis/latent/v1 \
+  --operating-dir runs/analysis/flight_category/v1 \
+  --output-dir runs/figures/latent/v1
 ```
 
 输出目录必须不存在，保存 `latent_summary.png`（300 dpi）、矢量 PDF、绘图数据和来源元数据。
@@ -566,9 +585,9 @@ python -m experiments.plot.plot_latent_summary \
 直接复用上一实验导出的完整后验均值、测试坐标和 dev 拟合 PCA，不重新推理或拟合：
 
 ```bash
-python -m experiments.visualize_continuous_conditions \
-  --latent-dir runs/kgld_latent_flight_category \
-  --output-dir runs/kgld_continuous_conditions
+python -m experiments.analysis.visualize_continuous_conditions \
+  --latent-dir runs/analysis/flight_category/v1 \
+  --output-dir runs/analysis/continuous_conditions/v1
 ```
 
 输出目录必须不存在；缺少上一步导出时，先执行上一节命令，不以模拟表示替代。
@@ -595,8 +614,8 @@ PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_continuou
 
 ## 主实验模型对比
 
-论文主表使用 `experiments.run_comparison`，只评估清单列出的已有运行，按清单顺序输出。
-需要递归盘点或重评整个目录时，使用下一节的 `experiments.reevaluate_runs`。
+论文主表使用 `experiments.comparison.run_comparison`，只评估清单列出的已有运行，按清单顺序输出。
+需要递归盘点或重评整个目录时，使用下一节的 `experiments.comparison.reevaluate_runs`。
 
 默认清单 [config/comparison/main.yaml](config/comparison/main.yaml) 如下。
 
@@ -623,16 +642,16 @@ output_dir: runs/comparison/main_v1
 `pending` 表示两个文件均存在，`skipped` 会列出缺失文件。
 
 ```bash
-python -m experiments.run_comparison --config config/comparison/main.yaml --dry-run
+python -m experiments.comparison.run_comparison --config config/comparison/main.yaml --output-dir runs/comparison/main_v2 --dry-run
 ```
 
 正式评估默认使用 CPU。使用 GPU 时执行以下命令。
 
 ```bash
-python -m experiments.run_comparison --config config/comparison/main.yaml --device cuda
+python -m experiments.comparison.run_comparison --config config/comparison/main.yaml --output-dir runs/comparison/main_v2 --device cuda
 ```
 
-默认输出目录为 `runs/comparison/main_v1/`，必须尚不存在，且与来源目录互不嵌套。
+本地已有默认目录 `runs/comparison/main_v1/`，示例显式写入 `main_v2`。目标目录必须尚不存在，且与来源目录互不嵌套。
 
 - `manifest.yaml` 保存实际生效的输出目录、方法顺序和来源绝对路径。
 - `evaluations/<运行目录名>/` 保存各自的 `metrics.json`、`scores.csv` 和 dev/test 曲线。同名目录自动加编号。
@@ -642,7 +661,21 @@ python -m experiments.run_comparison --config config/comparison/main.yaml --devi
 生成新版时可更新清单中的 `experiment_name` 和 `output_dir`。仅更换输出目录也可直接执行以下命令。
 
 ```bash
-python -m experiments.run_comparison --output-dir runs/comparison/main_v2 --device cuda
+python -m experiments.comparison.run_comparison --output-dir runs/comparison/main_v3 --device cuda
+```
+
+## 主实验 HI 对比图
+
+从已有 `main_v1` 的四份逐周期结果绘制同一测试设备。若换用新清单，请核对
+`summary.json` 中各评估目录。此入口的 `--output` 是文件前缀，同名前缀可能覆盖图片，运行前请选用新版本。
+
+```bash
+python -m experiments.plot.plot_hi_comparison --unit 12 --split test \
+  --kgld runs/comparison/main_v1/evaluations/kgld/scores.csv \
+  --proposal-c runs/comparison/main_v1/evaluations/proposal_cnn_c/scores.csv \
+  --residual-a runs/comparison/main_v1/evaluations/residual_a_short_window/scores.csv \
+  --residual-b runs/comparison/main_v1/evaluations/residual_b_short_window/scores.csv \
+  --output runs/figures/main/v1/hi_unit12
 ```
 
 ## 批量重评与论文主结果表
@@ -650,15 +683,15 @@ python -m experiments.run_comparison --output-dir runs/comparison/main_v2 --devi
 先列出待评估运行（不加载 checkpoint、不推理、不创建输出目录）：
 
 ```bash
-python -m experiments.reevaluate_runs --runs-dir runs \
-  --output-dir runs/main_results_20261020 --device cuda --dry-run
+python -m experiments.comparison.reevaluate_runs --runs-dir runs \
+  --output-dir runs/comparison/reevaluation_v1 --device cuda --dry-run
 ```
 
 确认列表后，去掉 `--dry-run` 正式重评；CPU 可改用 `--device cpu`：
 
 ```bash
-python -m experiments.reevaluate_runs --runs-dir runs \
-  --output-dir runs/main_results_20261020 --device cuda
+python -m experiments.comparison.reevaluate_runs --runs-dir runs \
+  --output-dir runs/comparison/reevaluation_v1 --device cuda
 ```
 
 输出目录必须不存在。递归扫描时排除所有 `history/` 子树，不跟随目录符号链接。
@@ -773,12 +806,12 @@ smoke 命令由 `tests/test_experiment_smoke.py` 使用上述训练命令加 `--
 推理 batch 变化容差、完整键覆盖、重载和 dev-only 缩放。旧 KGLD、flight A/B 的真实 DS03
 checkpoint 重评：scores、metrics、两张曲线分别与修改前逐字节一致。
 
-独立真实 DS03 smoke（均已清理临时输出）：
+历史 DS03 smoke 使用临时输出，已清理。以下按当前模块路径列出对应命令。
 
 ```bash
-OPENBLAS_NUM_THREADS=8 python -m experiments.train_residual --config config/residual_a_short_window.yaml \
+OPENBLAS_NUM_THREADS=8 python -m experiments.baselines.train_residual --config config/baselines/residual_a_short_window.yaml \
   --run-dir /tmp/residual_window_source/real_a --device cpu --threads 8 --smoke
-OPENBLAS_NUM_THREADS=8 python -m experiments.train_residual --config config/residual_b_short_window.yaml \
+OPENBLAS_NUM_THREADS=8 python -m experiments.baselines.train_residual --config config/baselines/residual_b_short_window.yaml \
   --run-dir /tmp/residual_window_source/real_b --device cpu --threads 8 --smoke
 ```
 
@@ -802,14 +835,13 @@ mu_d/μ_I/Z维数分别2/8/1，fit/val/test均为516/147/438；两类probe秩分
 CUDA 配对实验须在启动 Python 前设置确定性计算环境变量：
 
 ```bash
-CUBLAS_WORKSPACE_CONFIG=:4096:8 python -m experiments.run_w_summary_ablation \
-  --output-dir runs/w_summary_pair_cuda_new --device cuda --threads 2
+CUBLAS_WORKSPACE_CONFIG=:4096:8 python -m experiments.ablation.run_w_summary_ablation \
+  --output-dir runs/ablation/w_summary/v2 --device cuda --threads 2
 ```
 
-重构证据见 [第一步](docs/history/REFACTOR_STEP1.md)、[第二步](docs/history/REFACTOR_STEP2.md)、
-[第三步](docs/history/REFACTOR_STEP3.md)、[第四步](docs/history/REFACTOR_STEP4.md)、[第五步](docs/history/REFACTOR_STEP5.md)。
+历史重构报告原路径为 `docs/history/REFACTOR_STEP1.md` 至 `REFACTOR_STEP5.md`，可在 Git 提交 `3cbafb0` 中查阅。
 当前代码说明见 [CODE_WALKTHROUGH.md](docs/CODE_WALKTHROUGH.md)。
-原状态和走读保留在 [docs/history/](docs/history/)，设计、旧审计和评估验证文档保留历史结论。
+设计、旧审计和评估验证文档保留历史结论。
 CPU 上模型/损失/梯度/采样对照通过；DS03 旧 checkpoint 的 1101 个 flight 重评一致。
 本轮真实数据仅做 Residual 单步 smoke；没有完整预算训练、GPU 验证或真实 DS02 实验，不称为完整实验复现。
 

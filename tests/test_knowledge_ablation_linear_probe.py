@@ -14,9 +14,9 @@ import pandas as pd
 import torch
 import yaml
 
-from experiments import run_knowledge_ablation_linear_prob as knowledge
-from experiments import run_linear_probe_comparison as batch
-from experiments import evaluate_linear_probe as single
+from experiments.probe import run_knowledge_ablation_linear_probe as knowledge
+from experiments.probe import run_linear_probe_comparison as batch
+from experiments.probe import evaluate_linear_probe as single
 from models.kgld import PriorNetwork
 from models.vae import StandardNormalPrior, PassthroughZcBranch
 from train import state_digest

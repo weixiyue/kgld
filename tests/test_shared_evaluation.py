@@ -17,8 +17,8 @@ import torch
 import yaml
 
 import evaluate
-from experiments import run_knowledge_ablation as knowledge
-from experiments import run_w_summary_ablation as pair
+from experiments.ablation import run_knowledge_ablation as knowledge
+from experiments.ablation import run_w_summary_ablation as pair
 from utils.metrics import evaluate_all
 
 

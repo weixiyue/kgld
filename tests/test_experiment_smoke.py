@@ -44,7 +44,7 @@ class ExperimentSmoke(unittest.TestCase):
             reference = None
             for name in ('ocald_original', 'ocald_joint', 'ocald_joint_decoder_w', 'proposal_cnn_c', 'residual_a', 'residual_b'):
                 with self.subTest(name=name):
-                    config = yaml.safe_load((ROOT / ('config/proposal_cnn_c.yaml' if name == 'proposal_cnn_c' else f'config/history/{name}.yaml')).read_text())
+                    config = yaml.safe_load((ROOT / ('config/baselines/proposal_cnn_c.yaml' if name == 'proposal_cnn_c' else f'config/history/{name}.yaml')).read_text())
                     config['data'].update(h5_path=str(raw), downsample_factor=2,
                         cycle_hi_path=str(root / 'cycle_dev.h5'), test_cycle_hi_path=str(root / 'cycle_test.h5'),
                         processed_dir=str(root / 'processed'))
@@ -53,9 +53,9 @@ class ExperimentSmoke(unittest.TestCase):
                     source = root / f'{name}.yaml'
                     source.write_text(yaml.safe_dump(config))
                     output = root / name
-                    entry = 'experiments.train_proposal_cnn' if name == 'proposal_cnn_c' else 'experiments.train_ocald'
+                    entry = 'experiments.baselines.train_proposal_cnn' if name == 'proposal_cnn_c' else 'experiments.baselines.train_ocald'
                     if name.startswith('residual_'):
-                        entry = 'experiments.train_residual'
+                        entry = 'experiments.baselines.train_residual'
                     command = [sys.executable, '-m', entry, '--config', str(source), '--run-dir', str(output),
                                '--device', 'cpu', '--threads', '2', '--smoke']
                     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,

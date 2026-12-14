@@ -15,8 +15,8 @@ import torch
 import yaml
 
 from evaluate import read_evaluation_checkpoint
-from experiments import evaluate_linear_probe as probe
-from experiments.run_knowledge_ablation import CHECKPOINT_TYPE, load_ablation_checkpoint
+from experiments.probe import evaluate_linear_probe as probe
+from experiments.ablation.run_knowledge_ablation import CHECKPOINT_TYPE, load_ablation_checkpoint
 from models import get_model_type
 from models.tcn import W_SUMMARY_DIM
 from utils.linear_probe import resolve_probe_split

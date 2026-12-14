@@ -66,7 +66,7 @@ class ModelInference(unittest.TestCase):
 
     @torch.no_grad()
     def test_proposal(self):
-        config = yaml.safe_load((ROOT / 'config/proposal_cnn_c.yaml').read_text())
+        config = yaml.safe_load((ROOT / 'config/baselines/proposal_cnn_c.yaml').read_text())
         model = build_model(config, dict(config['model'], window_size=8)).eval()
         z = model.encode(self.x)
         self.check_outputs(model, z, z[:, None], 1)
@@ -87,7 +87,7 @@ class ModelInference(unittest.TestCase):
         state = dict(components=np.eye(1, 112, dtype=np.float32), mean=np.zeros(112, dtype=np.float32),
                      direction=-1, fit_split='dev')
         for variant in ('a', 'b'):
-            config = yaml.safe_load((ROOT / f'config/residual_{variant}_short_window.yaml').read_text())
+            config = yaml.safe_load((ROOT / f'config/baselines/residual_{variant}_short_window.yaml').read_text())
             model = build_model(config, config['model']).eval()
             with self.assertRaises(ValueError):
                 predict_health_score(model, self.x, self.mask, self.u, self.w)

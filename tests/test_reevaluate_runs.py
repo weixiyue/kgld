@@ -9,7 +9,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from experiments.reevaluate_runs import discover_runs, method_name, reevaluate_runs, TABLE_COLUMNS
+from experiments.comparison.reevaluate_runs import discover_runs, method_name, reevaluate_runs, TABLE_COLUMNS
 from utils.metrics import evaluate_all
 
 
@@ -46,7 +46,7 @@ class ReevaluateRuns(unittest.TestCase):
             make_run(root, 'complete')
             make_run(root, 'incomplete', ('config.yaml',))
             output = Path(directory) / 'results'
-            with patch('experiments.reevaluate_runs.run_evaluation') as evaluate, patch('torch.load') as load:
+            with patch('experiments.comparison.reevaluate_runs.run_evaluation') as evaluate, patch('torch.load') as load:
                 summary = reevaluate_runs(str(root), str(output), 'cuda', dry_run=True)
             evaluate.assert_not_called()
             load.assert_not_called()
@@ -90,7 +90,7 @@ class ReevaluateRuns(unittest.TestCase):
                     metadata=dict(config=config), dev=metrics, test=values)), encoding='utf-8')
                 return destination
 
-            with patch('experiments.reevaluate_runs.run_evaluation', side_effect=fake_evaluate) as evaluate:
+            with patch('experiments.comparison.reevaluate_runs.run_evaluation', side_effect=fake_evaluate) as evaluate:
                 summary = reevaluate_runs(str(root), str(output), 'cpu')
             self.assertEqual(evaluate.call_count, 3)
             self.assertEqual(summary['counts'], dict(pending=0, success=2, skipped=1, failed=1))
@@ -127,7 +127,7 @@ class ReevaluateRuns(unittest.TestCase):
             empty = Path(directory) / 'empty'
             empty.mkdir()
             output = Path(directory) / 'results'
-            with patch('experiments.reevaluate_runs.run_evaluation') as evaluate:
+            with patch('experiments.comparison.reevaluate_runs.run_evaluation') as evaluate:
                 summary = reevaluate_runs(str(empty), str(output))
             evaluate.assert_not_called()
             self.assertEqual(sum(summary['counts'].values()), 0)

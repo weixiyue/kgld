@@ -7,8 +7,8 @@ import unittest
 import torch
 import yaml
 
-from experiments import run_knowledge_ablation as knowledge
-from experiments import run_loss_ablation as loss
+from experiments.ablation import run_knowledge_ablation as knowledge
+from experiments.ablation import run_loss_ablation as loss
 from models.kgld import KGLD
 from utils.losses import (compute_total_loss, gaussian_kl_loss, hsic_loss, masked_recon_loss,
                           monotonicity_loss, soft_spearman_loss)

@@ -17,7 +17,7 @@ import yaml
 
 from dataset import NCMAPSSDataset
 from evaluate import load_evaluation_model, predict_cycles, read_evaluation_checkpoint
-from experiments import run_loss_ablation as experiment
+from experiments.ablation import run_loss_ablation as experiment
 from models.kgld import KGLD
 import train as training
 from utils.losses import compute_total_loss

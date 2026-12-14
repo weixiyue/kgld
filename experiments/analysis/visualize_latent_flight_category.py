@@ -16,7 +16,7 @@ from torch.utils.data import DataLoader
 from dataset import NCMAPSSDataset
 from evaluate import (_resolve_main_h5_path, load_evaluation_model,
                       read_evaluation_checkpoint, validate_keys)
-from experiments.visualize_kgld_latent import COLORS, FC_BASIS, RTOL, ATOL, flight_categories
+from experiments.analysis.visualize_kgld_latent import COLORS, FC_BASIS, RTOL, ATOL, flight_categories
 from models import get_model_type
 from utils.linear_probe import extract_representations
 

@@ -13,7 +13,7 @@ import torch
 from torch.utils.data import TensorDataset
 import yaml
 
-from experiments import run_knowledge_ablation as experiment
+from experiments.ablation import run_knowledge_ablation as experiment
 from evaluate import predict_cycles, read_evaluation_checkpoint
 from models.kgld import KGLD, PriorNetwork, ZcBranch
 from models.vae import build_knowledge_ablation, PassthroughZcBranch, StandardNormalPrior
