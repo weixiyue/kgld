@@ -9,7 +9,7 @@ from pathlib import Path
 import traceback
 
 from evaluate import run_evaluation
-from models import get_model_type
+from models import get_method_name
 
 
 TABLE_METRICS = (
@@ -47,22 +47,7 @@ def discover_runs(root: Path) -> list[dict]:
 
 
 def method_name(config: dict) -> str:
-    """Name the actual saved model variant, never infer it from the directory name."""
-    model_type = get_model_type(config)
-    if model_type == 'kgld':
-        baseline = config.get('experiment', {}).get('baseline_type')
-        if not baseline:
-            return 'KGLD'
-        return {'vae': 'VAE', 'cvae': 'cVAE'}[baseline]
-    if model_type == 'ocald':
-        pipeline = config['training']['pipeline']
-        decoder_w = config['model'].get('decoder_use_w', False)
-        return f'OCALD ({pipeline}, decoder W={decoder_w})'
-    if model_type == 'proposal_cnn':
-        return 'Proposal-C'
-    if model_type == 'residual':
-        return f"Residual-{config['model']['variant']} ({config['data'].get('input_mode', 'flight')})"
-    raise ValueError(f'unknown model_type: {model_type}')
+    return get_method_name(config)
 
 
 def write_main_results(output: Path, rows: list[dict]) -> None:

@@ -20,8 +20,7 @@ from torch.utils.data import DataLoader
 
 from dataset import NCMAPSSDataset, ShortWindowDataset
 from models import build_model, get_model_type
-from models.ocald import OCALD
-from models.proposal_cnn import ProposalCNN
+from models.inference import predict_health_score, score_description
 from models.residual import ResidualModel, residual_scores, predict_window_flights
 from models.tcn import W_SUMMARY_DIM
 from utils.metrics import evaluate_all
@@ -198,10 +197,7 @@ def run_evaluation(
             'all other estimator defaults match reference'
         ),
         mi_estimator_defaults=dict(n_neighbors=3, discrete_features='auto', copy=True),
-        score=(
-            'deterministic posterior mean, existing decreasing-health linear HI head, '
-            'no sigmoid or sign selection'
-        ),
+        score=score_description(model_type, window_mode),
         input_preprocessing=(
             'unchanged per-unit sensor standardization; '
             'NOT aligned with reference input preprocessing'
@@ -222,12 +218,9 @@ def run_evaluation(
     if model_type != 'kgld':
         metadata.pop('decoder_use_W_summary')
         metadata.update(model_type=model_type, source=raw['source'],
-                        score='-score(mu_I), deterministic posterior mean' if model_type == 'ocald'
-                        else 'Proposal-C scalar Z, no sign conversion',
                         selection=checkpoint['selection'], stage=checkpoint['stage'])
     if model_type == 'residual':
         metadata.update(
-            score='oriented PCA of time-first absolute residuals including padding',
             reference_path='CMAPSS/02_train_evaluate.ipynb -> train_and_evaluate_residual_model',
             healthy_network_prior='train units only, cycle<=20; no HI/RUL filtering',
             residual_pca={key: value for key, value in residual_state.items()
@@ -236,7 +229,6 @@ def run_evaluation(
     if window_mode:
         metadata.update(
             input_preprocessing='short windows with KGLD normalization; not full source-paper protocol',
-            score='window absolute residual -> dev PCA -> dev direction -> mean per flight',
             window_length=dev_dataset.window_length, stride=dev_dataset.stride,
             n_windows=dict(dev=len(dev_dataset), test=len(test_dataset)),
             no_L_max_truncation=True, no_input_padding=True,
@@ -297,12 +289,7 @@ def predict_cycles(
     rows: list[tuple[int, int, float]] = []
     with torch.no_grad():
         for x, mask, u, W_seq, unit_id, cycle_id, _ in loader:
-            if isinstance(model, OCALD):
-                scores = model.health_score(x.to(device), W_seq.to(device), mask.to(device))
-            elif isinstance(model, ProposalCNN):
-                scores = model.encode(x.to(device))
-            else:
-                scores = model(x.to(device), mask.to(device), u.to(device), W_seq.to(device))['hi_raw']
+            scores = predict_health_score(model, x, mask, u, W_seq, device)
             if not torch.isfinite(scores).all():
                 raise FloatingPointError('nonfinite model scores')
             rows.extend(zip(unit_id.tolist(), cycle_id.tolist(), scores.cpu().tolist(), strict=True))

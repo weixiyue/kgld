@@ -12,9 +12,7 @@ from torch.utils.data import DataLoader
 
 from dataset import NCMAPSSDataset
 from evaluate import validate_keys
-from models.kgld import KGLD
-from models.ocald import OCALD, to_valid_prefix
-from models.proposal_cnn import ProposalCNN
+from models.inference import extract_representation
 
 
 def extract_representations(model: torch.nn.Module, dataset: NCMAPSSDataset,
@@ -31,16 +29,7 @@ def extract_representations(model: torch.nn.Module, dataset: NCMAPSSDataset,
                         generator=torch.Generator().manual_seed(0))
     with torch.no_grad():
         for x, mask, _, w, units, cycles, _ in loader:
-            x, mask = x.to(device), mask.to(device)
-            if isinstance(model, OCALD):
-                x, _, mask = to_valid_prefix(x, w.to(device), mask)
-                vector = model.encode(x, mask)[0]  # mu_I only, no condition block
-            elif isinstance(model, ProposalCNN):
-                vector = model.encode(x)[:, None]
-            elif isinstance(model, KGLD):
-                vector = model.zd_branch(model.backbone(x, mask), mask)[0]  # mu_d
-            else:
-                raise ValueError('linear probes support KGLD, OCALD and Proposal-C only')
+            vector = extract_representation(model, x, mask, w, device)
             if vector.ndim != 2 or not torch.isfinite(vector).all():
                 raise ValueError('expected one finite representation vector per flight')
             keys.extend(zip(units.tolist(), cycles.tolist(), strict=True))

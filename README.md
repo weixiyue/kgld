@@ -117,6 +117,8 @@ python -m experiments.run_w_summary_ablation --help
 
 ## 模型、配置和后续实验
 
+新增模型时请参阅[对比模型接入指南](docs/ADDING_BASELINE.md)，了解训练、推理、checkpoint 和主表接入步骤。
+
 | 模型 | 先验 | z_c 分支 | decoder W summary |
 | --- | --- | --- | --- |
 | KGLD | u 条件 Gaussian | FiLM(u) | 由现有配置开关控制 |
