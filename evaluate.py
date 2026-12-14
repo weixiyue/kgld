@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -148,24 +149,12 @@ def run_evaluation(
         if window_mode and (residual_state['n_samples_seen'] != len(dev_dataset) or
                 residual_state['fit_window_key_sha256'] != hashlib.sha256(dev_dataset.samples).hexdigest()):
             raise ValueError('checkpoint PCA window fit set differs from complete dev windows')
-    frames: dict[str, pd.DataFrame] = {}
-    reference_meta: dict[str, dict[str, Any]] = {}
-    for split, dataset in [('dev', dev_dataset), ('test', test_dataset)]:
-        rul = dataset.rul
-        path = _resolve_cycle_hi_path(flat, h5_path, split)
-        ref, provenance = read_reference(path, rul)
-        frames[split] = associate(predict_cycles(
-            model, dataset, device=device, batch_size=raw.get('evaluation', {}).get('batch_size', 64),
-            residual_state=residual_state), rul, ref)
-        reference_meta[split] = dict(
-            path=path, key_provenance=provenance,
-            original_Y_constant_within_flight=True,
-        )
-    dev, test, scaler = scale_dev_test(frames['dev'], frames['test'])
-    metrics = {
-        split: evaluate_all(frame, random_state=42)
-        for split, frame in [('dev', dev), ('test', test)]
-    }
+    dev, test, scaler, metrics, reference_meta = evaluate_splits(
+        model, [('dev', dev_dataset), ('test', test_dataset)], flat, h5_path, device,
+        raw.get('evaluation', {}).get('batch_size', 64), residual_state=residual_state,
+    )
+    for reference in reference_meta.values():
+        reference['original_Y_constant_within_flight'] = True
     original_units = NCMAPSSDataset._split_units(
         sorted({int(key[0]) for key in dev_dataset.samples}), float(raw['data']['val_split']), 42)
     timestamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
@@ -234,6 +223,45 @@ def run_evaluation(
             no_L_max_truncation=True, no_input_padding=True,
         )
         metadata['scaling']['window_aggregation'] = 'mean per unit/cycle AFTER PCA and direction'
+    write_evaluation_results(destination, dev, test, metadata, metrics, save_plots=save_plots)
+    for split, values in metrics.items():
+        print(split, {k: values[k] for k in ['mae','rmse','mape','monotonicity','trendability','fc','mi']}, flush=True)
+        if values['issues']:
+            print('Diagnostics:', values['issues'], flush=True)
+    if scaler['constant_dev_output']:
+        print('Degenerate dev scores: constant MinMaxScaler input; see metrics.json metadata.scaling', flush=True)
+    print(f'Evaluation saved to: {destination}', flush=True)
+    return destination
+
+
+def evaluate_splits(
+    model: torch.nn.Module,
+    datasets: Iterable[tuple[str, NCMAPSSDataset | ShortWindowDataset]],
+    data_config: dict, h5_path: str, device: str, batch_size: int,
+    *, residual_state: dict | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame, dict, dict, dict]:
+    """Score complete dev and test flights in order, fitting scaling on dev only."""
+    frames: dict[str, pd.DataFrame] = {}
+    reference_meta: dict[str, dict[str, Any]] = {}
+    for split, dataset in datasets:
+        rul = dataset.rul
+        path = _resolve_cycle_hi_path(data_config, h5_path, split)
+        ref, provenance = read_reference(path, rul)
+        frames[split] = associate(predict_cycles(
+            model, dataset, device=device, batch_size=batch_size,
+            residual_state=residual_state), rul, ref)
+        reference_meta[split] = dict(path=path, key_provenance=provenance)
+    dev, test, scaler = scale_dev_test(frames['dev'], frames['test'])
+    metrics = {
+        split: evaluate_all(frame, random_state=42)
+        for split, frame in [('dev', dev), ('test', test)]
+    }
+    return dev, test, scaler, metrics, reference_meta
+
+
+def write_evaluation_results(destination: Path, dev: pd.DataFrame, test: pd.DataFrame,
+                             metadata: dict, metrics: dict, *, save_plots: bool) -> None:
+    """Export scores and provenance after the caller has checked the destination."""
     predictions = pd.concat([dev, test], ignore_index=True)
     predictions[['split', 'unit', 'cycle', 'score', 'hi', 'hi_gt', 'rul']].to_csv(
         destination / 'scores.csv', index=False,
@@ -245,14 +273,6 @@ def run_evaluation(
     if save_plots:
         _plot_curves(dev, destination / 'hi_curves_dev.png')
         _plot_curves(test, destination / 'hi_curves_test.png')
-    for split, values in metrics.items():
-        print(split, {k: values[k] for k in ['mae','rmse','mape','monotonicity','trendability','fc','mi']}, flush=True)
-        if values['issues']:
-            print('Diagnostics:', values['issues'], flush=True)
-    if scaler['constant_dev_output']:
-        print('Degenerate dev scores: constant MinMaxScaler input; see metrics.json metadata.scaling', flush=True)
-    print(f'Evaluation saved to: {destination}', flush=True)
-    return destination
 
 
 def predict_cycles(

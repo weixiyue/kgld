@@ -269,15 +269,24 @@ val=[6,9]，test=[10,11,12,13,14,15]，分别516/147/438个cycle；该集合不�
 `src/model/hcde.py` 返回 d_all，`src/train/train.py::MappingTrainer.compute_loss` 将其记录为latent。
 本项目只借鉴冻结表征→训练设备拟合→测试评价，改用DS03参考HI，不迁入H-CDE模型、DS01目标或其数据协议。
 
-既有 W-summary 配对实验命令：
+## W-summary 配对消融
+
+`experiments.run_w_summary_ablation` 检验解码器接收 W-summary 对 HI 的影响。
+两组仅切换 `decoder_use_W_summary`，共享 seed 42 初始化的参数和初始化后的训练 RNG 状态。
+脚本核对初始权重摘要，再对两组共同完成的每一轮比较实际采样的 `batch_sha256`、
+训练前后与验证后的 RNG 摘要以及学习率。任一项不一致或指标非有限都会终止配对。
+
+从项目根目录运行以下命令。
 
 ```bash
 python -m experiments.run_w_summary_ablation \
   --output-dir runs/w_summary_pair_new --device cpu --threads 2
 ```
 
-该命令会执行两次真实训练，仍使用现有两份 seed-42 YAML；应在明确安排实验后运行。
-本轮只在隔离的短合成配置上核验调度，没有重跑正式配对训练。
+该命令会执行两次真实训练。运行前需备齐 `config/history/` 中的
+`exp_tuning_mono_weight.yaml`、`exp_tuning_mono_weight_w_summary_seed42.yaml`
+和 `exp_tuning_mono_weight_no_w_summary_seed42.yaml`。当前工作区缺少这三份历史配置，
+测试使用临时合成配置验证配对行为。
 
 每次配对实验保存 13 个文件：
 
@@ -377,6 +386,21 @@ fit/val/test 设备，以及参考 HI 的路径/键值摘要和行序推定限�
 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_knowledge_ablation_linear_prob.py -v
 ```
 
+## 消融实验的公共流程
+
+三个入口都调用 `train.train_model()`，按验证集重构损失选取权重。
+损失消融和 W-summary 通过 `evaluate.run_evaluation()` 加载标准 checkpoint。
+知识消融先用专属加载器恢复结构变体并逐个核对 dev/test 数据缓存。
+三者随后复用 `evaluate.evaluate_splits()`，按 unit/cycle 关联预测、参考 HI 和 RUL，
+仅在完整 dev 拟合缩放参数，再将同一变换用于 test。指标沿用 `evaluate_all()` 和
+MI 随机种子 42。`write_evaluation_results()` 导出逐周期 `scores.csv`、含来源与缩放参数的
+`metrics.json` 及可选曲线。W-summary 指定 `save_plots=False`，只绘制合并对照图。
+
+损失和知识消融通过 `utils/ablation.py` 复用基准读取、数据路径解析、输入维度记录、
+DataLoader 构建和结果表导出。表格只取 test 总体指标，CSV 保留原精度，
+Markdown 保留六位小数。值为 null 时 CSV 留空，Markdown 显示 `—`。
+知识消融要求六个指标键齐全，损失消融允许缺键。
+
 ## KGLD 知识机制消融
 
 独立入口只读取启动时的 `config/kgld.yaml`，依次运行 `no_prior`、`no_film`、
@@ -400,7 +424,7 @@ python -m experiments.run_knowledge_ablation \
 
 每个子目录保存实际完整 `config.yaml`、`best.pt`、`history.csv`、`scores.csv`、
 `metrics.json` 和 dev/test 曲线；根目录保存六列 test 指标的 `comparison.csv`、`comparison.md`。
-checkpoint 记录 `kgld_knowledge_ablation` 类型及变体，通过新增脚本的
+checkpoint 记录 `kgld_knowledge_ablation` 类型及变体，通过该入口的
 `load_ablation_checkpoint()` 重建，训练后由 `evaluate_ablation()` 调用公共预测、标签关联、
 dev Min–Max 和指标函数评价。公共 `evaluate.py` 和批量重评入口会拒绝将这些权重当完整 KGLD 加载。
 
@@ -444,6 +468,17 @@ full 的已有结果由后续自行合并。
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_loss_ablation.py -v
 ```
+
+### 新增消融变体
+
+- **损失消融** 在 `experiments/run_loss_ablation.py` 的 `VARIANTS` 中把变体名映射到已有损失权重。
+  检查 `variant_configs()` 和 `check_variant_parameters()` 仍能保证只有目标权重归零。
+  补充目标项与梯度测试，并核对选中轮次所在的调度阶段。
+- **知识消融** 在 `experiments/run_knowledge_ablation.py` 的 `VARIANTS` 中登记名称，
+  在 `models/vae.py` 的 `build_knowledge_ablation()` 中定义模块替换。验证共享权重初始化、
+  条件输入、KL 项和专属 checkpoint 重载。
+- 新增变体后先执行对应的 `--dry-run`。若还要加入 Linear Probe 对比，
+  独立检查 `experiments/run_linear_probe_comparison.py` 的变体筛选与权重校验规则。
 
 ## 二维退化潜在空间与 HI 投影
 

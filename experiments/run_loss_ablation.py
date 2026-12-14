@@ -3,22 +3,19 @@ from __future__ import annotations
 
 import argparse
 import copy
-import csv
-import hashlib
 import json
 from pathlib import Path
-import random
 
-import numpy as np
 import torch
-from torch.utils.data import DataLoader
 import yaml
 
-from dataset import NCMAPSSDataset, UnitStratifiedSampler
+from dataset import NCMAPSSDataset
 from evaluate import run_evaluation
 from models.kgld import KGLD
-from models.tcn import W_SUMMARY_DIM
 import train as training
+from utils.ablation import (ABLATION_METRICS as METRICS, ablation_loaders, prepare_variant_data,
+                            read_baseline, resolve_training_paths, write_ablation_table)
+from utils.experiment import seed_run
 
 BASE_CONFIG = Path(__file__).resolve().parents[1] / 'config/kgld.yaml'
 EXPECTED_LOSS_WEIGHTS = dict(
@@ -26,8 +23,6 @@ EXPECTED_LOSS_WEIGHTS = dict(
     ranking_margin=0.01, ranking_delta_t=3, spearman_tau=0.1,
 )
 VARIANTS = dict(no_hsic='lambda_hsic', no_pairwise='lambda_mono', no_spearman='lambda_spearman')
-METRICS = (('MAE↓', 'mae'), ('RMSE↓', 'rmse'), ('Mon↑', 'monotonicity'),
-           ('Tren↑', 'trendability'), ('FC↑', 'fc'), ('MI↑', 'mi'))
 
 
 def check_variant_parameters(baseline: dict, config: dict, variant: str) -> None:
@@ -93,27 +88,15 @@ def checkpoint_stage(epoch: int, settings: dict, epochs_completed: int) -> dict:
 
 def write_results(output: Path, results: dict) -> None:
     """Export one test row per variant, keeping missing values blank or as a dash."""
-    columns = ['Variant', *(label for label, _ in METRICS)]
-    rows = [dict({'Variant': variant}, **{label: values['test'].get(key) for label, key in METRICS})
+    rows = [[variant, *(values['test'].get(key) for _, key in METRICS)]
             for variant, values in results.items()]
-    with (output / 'loss_ablation.csv').open('w', newline='', encoding='utf-8') as file:
-        writer = csv.DictWriter(file, fieldnames=columns)
-        writer.writeheader()
-        writer.writerows(rows)
-    lines = ['| ' + ' | '.join(columns) + ' |', '| ' + ' | '.join(['---'] + ['---:'] * len(METRICS)) + ' |']
-    for row in rows:
-        cells = [row['Variant']] + ['—' if row[label] is None else f'{row[label]:.6f}' for label, _ in METRICS]
-        lines.append('| ' + ' | '.join(cells) + ' |')
-    (output / 'loss_ablation.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    write_ablation_table(output, 'loss_ablation', 'Variant', rows)
 
 
 def run(output: Path, seed: int, device: str, dry_run: bool = False) -> None:
     """Start fresh models sequentially; never train full or alter checkpoint selection."""
     output = output.resolve()
-    if output.exists():
-        raise FileExistsError(f'output root already exists: {output}')
-    source = BASE_CONFIG.read_bytes()
-    baseline = yaml.safe_load(source)
+    baseline, source = read_baseline(BASE_CONFIG, output)
     configs = variant_configs(baseline, output, seed)
     for variant, config in configs.items():
         weight = VARIANTS[variant]
@@ -124,38 +107,17 @@ def run(output: Path, seed: int, device: str, dry_run: bool = False) -> None:
     if dry_run:
         print('Dry run: only the designated loss weight differs; no data/model loaded or output created.')
         return
-    # Match train.main's path resolution, unit split, derived dimensions and sampling.
     data = baseline['data']
-    h5_path = training._resolve_main_h5_path(data)
-    cycle_hi_path = training._resolve_cycle_hi_path(data, h5_path)
-    data['h5_path'] = str(h5_path.absolute())
-    data['cycle_hi_path'] = None if cycle_hi_path is None else str(cycle_hi_path.absolute())
-    if data.get('test_cycle_hi_path') is not None:
-        data['test_cycle_hi_path'] = str(Path(data['test_cycle_hi_path']).absolute())
+    paths = resolve_training_paths(data)
     output.mkdir(parents=True, exist_ok=False)
     results, reports = {}, {}
     for variant, config in configs.items():
-        config['data'] = copy.deepcopy(data)
-        train = NCMAPSSDataset(str(h5_path), None if cycle_hi_path is None else str(cycle_hi_path),
-            data, split='train', val_fraction=float(data['val_split']))
-        val = NCMAPSSDataset(str(h5_path), None if cycle_hi_path is None else str(cycle_hi_path),
-            data, split='val', val_fraction=float(data['val_split']))
-        config['model'].setdefault('in_features', int(train[0][0].shape[-1]))
-        config['model'].setdefault('w_summary_dim', W_SUMMARY_DIM)
-        config['run_metadata'].update(
-            source_config_sha256=hashlib.sha256(source).hexdigest(), processed_data=str(train.processed_path),
-            train_units=sorted({key[0] for key in train.samples}), val_units=sorted({key[0] for key in val.samples}),
-        )
+        train = NCMAPSSDataset(*paths, data, split='train', val_fraction=float(data['val_split']))
+        val = NCMAPSSDataset(*paths, data, split='val', val_fraction=float(data['val_split']))
+        prepare_variant_data(config, data, source, train, val)
         check_variant_parameters(baseline, config, variant)
-        settings = config['training']
-        k, m = int(settings['k_units_per_batch']), int(settings['m_cycles_per_unit'])
-        train_loader = DataLoader(train, batch_sampler=UnitStratifiedSampler(train, k=k, m=m))
-        val_loader = DataLoader(val, batch_size=k * m, shuffle=False)
-        random.seed(seed)
-        np.random.seed(seed)
-        torch.manual_seed(seed)
-        if torch.cuda.is_available():
-            torch.cuda.manual_seed_all(seed)
+        train_loader, val_loader = ablation_loaders(train, val, config['training'])
+        seed_run(seed)
         model = KGLD(config['model'])
         run_dir = output / variant
         result = training.train_model(model, train_loader, val_loader, config, device, run_dir=run_dir)

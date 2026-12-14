@@ -6,7 +6,6 @@ from collections.abc import Iterator
 import copy
 import csv
 import json
-import random
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +17,7 @@ from dataset import NCMAPSSDataset, UnitStratifiedSampler
 from evaluate import run_evaluation, _resolve_main_h5_path
 from models.kgld import KGLD
 from train import state_digest, train_model
+from utils.experiment import seed_run, save_config
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 METRIC_KEYS = ('mae', 'rmse', 'mape', 'monotonicity', 'trendability', 'fc', 'mi')
@@ -25,11 +25,7 @@ METRIC_KEYS = ('mae', 'rmse', 'mape', 'monotonicity', 'trendability', 'fc', 'mi'
 
 def seed_training(seed: int) -> None:
     """Reset Python, NumPy and Torch RNGs and enable deterministic operations."""
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
+    seed_run(seed)
     torch.use_deterministic_algorithms(True)
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
@@ -165,7 +161,7 @@ def run_pair(output: Path, device: str) -> None:
             batch_rng_and_lr_sequences_identical=True,
             completed_epochs={role: len(history) for role, history in histories.items()},
         )
-        config_path.write_text(yaml.safe_dump(snapshot, sort_keys=False), encoding='utf-8')
+        save_config(config_path.parent, snapshot)
 
     rows = []
     for split in ('dev', 'test'):
