@@ -117,7 +117,14 @@ python -m experiments.plot.plot_latent_summary --health-dir runs/analysis/latent
   --operating-dir runs/analysis/flight_category/v1 --output-dir runs/figures/latent/v1
 ```
 
-分析目录保留特征、投影、拟合参数、诊断图及来源信息。最终图片按用途分到 `runs/figures/{main,ablation,latent,supplementary}/<版本>/`。四模型 HI 绘图的 `--output` 是文件前缀，示例见 [README](../README.md#主实验-hi-对比图)。
+三个分析入口可加 `--no-plot` 保留特征、投影、拟合参数、色条范围和来源信息，省去诊断图。已有导出可独立重绘，详见[论文图片指南](FIGURE_GUIDE.md)。
+
+```bash
+python -m experiments.plot.plot_latent_flight_category --input-dir runs/analysis/flight_category/v1 --output-dir runs/figures/latent/v1
+python -m experiments.plot.plot_continuous_conditions --input-dir runs/analysis/continuous_conditions/v1 --output-dir runs/figures/latent/v1
+```
+
+每个图片前缀对应 PDF、PNG 与 `.meta.json` 来源记录。最终图片按用途分到 `runs/figures/{main,ablation,latent,supplementary}/<版本>/`。四模型 HI 绘图的 `--output` 是文件前缀，示例见 [README](../README.md#主实验-hi-对比图)。
 
 ## 历史路径与迁移
 

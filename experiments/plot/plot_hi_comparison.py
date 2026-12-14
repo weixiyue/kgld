@@ -13,8 +13,7 @@ import argparse
 import html
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
+from .style import DPI, REFERENCE, method_color, panel, paper_style, save_figure
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -22,10 +21,10 @@ from matplotlib.ticker import MaxNLocator
 
 
 STYLES = [
-    ("KGLD", "#D55E00", "kgld"),
-    ("Hybrid AE", "#0072B2", "proposal_c"),
-    ("Residual-AE", "#009E73", "residual_a"),
-    ("Residual-Regression", "#CC79A7", "residual_b"),
+    ("KGLD", method_color("KGLD"), "kgld"),
+    ("Hybrid AE", method_color("Proposal-C"), "proposal_c"),
+    ("Residual-AE", method_color("Residual-A"), "residual_a"),
+    ("Residual-Regression", method_color("Residual-B"), "residual_b"),
 ]
 
 
@@ -64,6 +63,8 @@ def main():
         parser.add_argument("--" + key.replace("_", "-"), required=True)
     parser.add_argument("--output", default="figures/hi_comparison",
                         help="Output prefix without extension")
+    parser.add_argument("--dpi", type=int, default=DPI)
+    parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
     datasets = [read_engine(getattr(args, key), args.unit, args.split)
                 for _, _, key in STYLES]
@@ -76,14 +77,16 @@ def main():
         if not np.allclose(df["hi_gt"], reference["hi_gt"], rtol=1e-6, atol=1e-8):
             raise ValueError(f"{name}: reference HI differs from KGLD")
 
-    plt.rcParams.update({
-        "font.family": "serif",
-        "font.serif": ["Times New Roman", "Nimbus Roman", "STIXGeneral", "DejaVu Serif"],
+    with paper_style(**{
         "font.size": 9, "axes.labelsize": 9, "axes.titlesize": 10,
         "legend.fontsize": 8, "xtick.labelsize": 8, "ytick.labelsize": 8,
         "axes.linewidth": 0.65, "pdf.fonttype": 42, "ps.fonttype": 42,
-    })
-    fig, axes = plt.subplots(2, 2, figsize=(7.16, 4.8), sharex=True, sharey=True)
+    }):
+        plot_comparison(args, datasets)
+
+
+def plot_comparison(args, datasets):
+    fig, axes = plt.subplots(2, 2, figsize=(7.16, 5.5), sharex=True, sharey=True)
     values = np.concatenate([df[["hi", "hi_gt"]].to_numpy().ravel() for df in datasets])
     low, high = min(0., values.min()), max(1., values.max())
     pad = .04 * max(high - low, .1)
@@ -92,10 +95,11 @@ def main():
         # Use exported flight-level HI directly: no renormalization or smoothing.
         pred, = ax.plot(df["cycle"], df["hi"], color=color, lw=1.5,
                         linestyle="-", label=name, zorder=3)
-        ref, = ax.plot(df["cycle"], df["hi_gt"], color="#333333", lw=1.8,
+        ref, = ax.plot(df["cycle"], df["hi_gt"], color=REFERENCE, lw=1.8,
                        linestyle="--", dashes=(4, 2.5), label="Reference HI", zorder=4)
-        ax.set_title(f"({chr(97+i)}) {name}", pad=7)
-        ax.legend(handles=[ref, pred], loc="lower left", frameon=False, handlelength=2.7)
+        ax.set_title(panel(i, name), pad=23)
+        ax.legend(handles=[ref, pred], loc="lower center", bbox_to_anchor=(.5, 1.0),
+                  ncol=2, frameon=False, handlelength=2.2, columnspacing=1)
         ax.spines[["top", "right"]].set_visible(False)
         ax.grid(axis="y", color="#E6E6E6", linewidth=.55)
         ax.set_axisbelow(True)
@@ -109,15 +113,14 @@ def main():
             ax.set_ylabel("Health index")
 
     fig.suptitle(f"Unit {args.unit}", fontsize=10, y=.985)
-    fig.subplots_adjust(left=.085, right=.985, bottom=.10, top=.90,
-                        hspace=.31, wspace=.17)
+    fig.subplots_adjust(left=.085, right=.985, bottom=.10, top=.85,
+                        hspace=.45, wspace=.17)
     prefix = Path(args.output)
-    prefix.parent.mkdir(parents=True, exist_ok=True)
-    for extension in ["png", "pdf"]:
-        output = Path(str(prefix) + "." + extension)
-        fig.savefig(output, dpi=300, facecolor="white", bbox_inches="tight")
-        print(f"Saved: {output}")
-    plt.close(fig)
+    save_figure(fig, prefix.parent, prefix.name, dpi=args.dpi, overwrite=args.overwrite,
+                sources=[getattr(args, key) for _, _, key in STYLES],
+                source_run={name: str(Path(getattr(args, key)).resolve().parent)
+                            for name, _, key in STYLES},
+                methods=[name for name, _, _ in STYLES], split=args.split, units=[args.unit])
 
 
 if __name__ == "__main__":

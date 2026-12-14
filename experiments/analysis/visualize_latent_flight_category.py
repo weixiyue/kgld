@@ -16,13 +16,12 @@ from torch.utils.data import DataLoader
 from dataset import NCMAPSSDataset
 from evaluate import (_resolve_main_h5_path, load_evaluation_model,
                       read_evaluation_checkpoint, validate_keys)
-from experiments.analysis.visualize_kgld_latent import COLORS, FC_BASIS, RTOL, ATOL, flight_categories
+from experiments.analysis.visualize_kgld_latent import FC_BASIS, flight_categories
+from experiments.plot.artifacts import KEYS, D_COLUMNS, C_COLUMNS, RTOL, ATOL
+from experiments.plot.plot_latent_flight_category import plot_comparison
+from experiments.plot.style import COLORS
 from models import get_model_type
 from utils.linear_probe import extract_representations
-
-KEYS = ['split', 'unit', 'cycle']
-D_COLUMNS = [f'mu_d_{i}' for i in range(2)]
-C_COLUMNS = [f'mu_c_{i}' for i in range(8)]
 
 
 def extract_condition_means(model: torch.nn.Module, dataset: NCMAPSSDataset,
@@ -119,37 +118,8 @@ def compare_previous_degradation(test: pd.DataFrame, checkpoint_file: Path, dige
     return comparisons
 
 
-def plot_comparison(test: pd.DataFrame, parameters: dict, output: Path) -> None:
-    """Draw all test flights with independent equal-aspect latent and PCA coordinate axes."""
-    import matplotlib
-    matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
-
-    ratio = parameters['explained_variance_ratio']
-    with plt.rc_context({'font.family': 'serif', 'font.size': 10, 'axes.labelsize': 11,
-                         'axes.titlesize': 11, 'figure.facecolor': 'white', 'axes.facecolor': 'white',
-                         'pdf.fonttype': 42, 'ps.fonttype': 42}):
-        fig, axes = plt.subplots(1, 2, figsize=(10, 4.5), layout='constrained')
-        for ax, columns in zip(axes, [D_COLUMNS, ['PC1', 'PC2']], strict=True):
-            for fc, color in enumerate(COLORS, start=1):
-                xy = test.loc[test.Fc.eq(fc), columns].to_numpy()
-                ax.scatter(*xy.T, color=color, label=f'Fc {fc}', s=13, alpha=.65, edgecolors='none')
-            ax.set_aspect('equal', adjustable='box')
-            ax.set_axisbelow(True)
-            ax.grid(color='#e5e5e5', linewidth=.5)
-            ax.margins(.10)
-            ax.legend(loc='lower center', bbox_to_anchor=(.5, 1.01), ncol=3, frameon=False)
-        axes[0].set(xlabel=r'$\mu_{d,1}$', ylabel=r'$\mu_{d,2}$')
-        axes[1].set(xlabel=f'PC1 ({ratio[0]:.2%})', ylabel=f'PC2 ({ratio[1]:.2%})')
-        axes[0].set_title('(a) Degradation representation', pad=38)
-        axes[1].set_title('(b) Operating-response representation', pad=38)
-        fig.savefig(output / 'latent_flight_category.png', dpi=300, facecolor='white')
-        fig.savefig(output / 'latent_flight_category.pdf', facecolor='white')
-        plt.close(fig)
-
-
 def run(config_path: str, checkpoint_path: str, output_dir: str, device: str | None = None,
-        batch_size: int = 32, threads: int = 2) -> Path:
+        batch_size: int = 32, threads: int = 2, *, no_plot=False) -> Path:
     """Extract frozen flight means, fit dev PCA and save a new independent experiment."""
     output = Path(output_dir).resolve()
     if output.exists():
@@ -208,7 +178,8 @@ def run(config_path: str, checkpoint_path: str, output_dir: str, device: str | N
     test.to_csv(output / 'test_projection.csv', index=False)
     (output / 'pca_parameters.json').write_text(json.dumps(parameters, indent=2, allow_nan=False), encoding='utf-8')
     (output / 'metadata.json').write_text(json.dumps(metadata, indent=2, allow_nan=False), encoding='utf-8')
-    plot_comparison(test, parameters, output)
+    if not no_plot:
+        plot_comparison(test, parameters, output)
     ratio = parameters['explained_variance_ratio']
     note = (f'# Flight-category representation comparison\n\nCheckpoint: {checkpoint_file.resolve()} '
         f'(epoch {checkpoint.get("epoch")}, SHA256 {digest}).\n\n'
@@ -236,8 +207,9 @@ def main() -> None:
     parser.add_argument('--device', choices=['cpu', 'cuda'])
     parser.add_argument('--batch-size', type=int, default=32)
     parser.add_argument('--threads', type=int, default=2)
+    parser.add_argument('--no-plot', action='store_true')
     args = parser.parse_args()
-    run(args.config, args.checkpoint, args.output_dir, args.device, args.batch_size, args.threads)
+    run(args.config, args.checkpoint, args.output_dir, args.device, args.batch_size, args.threads, no_plot=args.no_plot)
 
 
 if __name__ == '__main__':

@@ -562,11 +562,26 @@ Fc 从 `u` 的 one-hot 恢复并按 split/unit/cycle 关联，语义未核实前
 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_latent_flight_category.py -v
 ```
 
+## 论文绘图快速使用
+
+三个 `experiments.analysis.visualize_*` 命令可加 `--no-plot` 仅导出分析数据。
+已有结果可直接重绘，不需要模型权重或原始数据。完整命令、输入表和样式设置见[论文图片指南](docs/FIGURE_GUIDE.md)。
+
+```bash
+python -m experiments.plot.plot_hi_curves --input-dir runs/kgld --split test --units 12 --output-dir runs/figures/main/v1
+python -m experiments.plot.plot_main_comparison --input-dir runs/comparison/main_v1 --output-dir runs/figures/main/v1
+python -m experiments.plot.plot_ablation --input-file runs/loss_ablation/loss_ablation.csv --name loss_ablation --output-dir runs/figures/ablation/v1
+python -m experiments.plot.plot_kgld_latent --input-dir runs/kgld_latent_visualization --output-dir runs/figures/latent/v1
+```
+
+各独立入口默认生成 PDF、300 DPI PNG 和同名前缀的 `.meta.json`，记录来源摘要与绘图参数。
+不同图可共享目录，同名输出默认受保护。草稿重绘可加 `--overwrite`，正式图片请使用新版本目录。
+
 ## 论文双分支潜在空间组合图
 
 将已有实验合并为一张左右图：左侧原始二维 `mu_d` 按参考 HI 着色，保留训练所得 HI 头的
 HI 增大方向；右侧复用 dev 拟合的 `mu_c` PCA，按 Fc 1/2/3 着色并标注解释方差。
-按测试 flight 键核对两侧完全一致，同时检查 checkpoint SHA256、缓存来源、退化坐标、
+按测试 flight 键核对两侧完全一致，同时比对导出记录中的 checkpoint SHA256、缓存来源、退化坐标、
 HI 投影和 PCA 拟合键；不重新推理或拟合。
 
 ```bash
@@ -576,7 +591,7 @@ python -m experiments.plot.plot_latent_summary \
   --output-dir runs/figures/latent/v1
 ```
 
-输出目录必须不存在，保存 `latent_summary.png`（300 dpi）、矢量 PDF、绘图数据和来源元数据。
+保存 `latent_summary.png`、矢量 PDF 和 `latent_summary.meta.json`，保留已有的绘图数据和分析元数据。
 只生成这一张组合图。图展示两个分支各自编码的信息，不能单独证明完全解耦；
 工况分支的条件输入本身包含 Fc，右图的类别结构也不能单独证明类别识别的泛化能力。
 
@@ -667,7 +682,7 @@ python -m experiments.comparison.run_comparison --output-dir runs/comparison/mai
 ## 主实验 HI 对比图
 
 从已有 `main_v1` 的四份逐周期结果绘制同一测试设备。若换用新清单，请核对
-`summary.json` 中各评估目录。此入口的 `--output` 是文件前缀，同名前缀可能覆盖图片，运行前请选用新版本。
+`summary.json` 中各评估目录。此入口的 `--output` 是文件前缀，同名前缀默认拒绝覆盖。
 
 ```bash
 python -m experiments.plot.plot_hi_comparison --unit 12 --split test \

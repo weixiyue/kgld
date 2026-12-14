@@ -95,6 +95,12 @@ class LatentVisualization(unittest.TestCase):
 
             with patch.object(visual, 'extract_representations', side_effect=extract):
                 output = visual.run(str(source / 'config.yaml'), str(cp_path), str(root / 'plots'), 'cpu', 4)
+            with patch.object(visual, 'plot_latent', side_effect=AssertionError):
+                data = visual.run(str(source / 'config.yaml'), str(cp_path), str(root / 'data_only'),
+                                  'cpu', 4, no_plot=True)
+            for file in ('projection.json', 'latent_points.csv'):
+                self.assertEqual((data / file).read_bytes(), (output / file).read_bytes())
+            self.assertFalse(list(data.glob('*.png')))
             metadata = json.loads((output / 'projection.json').read_text())
             points = pd.read_csv(output / 'latent_points.csv')
             self.assertEqual(len(points), 12)

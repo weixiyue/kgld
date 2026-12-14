@@ -96,11 +96,22 @@ class ContinuousConditions(unittest.TestCase):
             torch.save(dict(model_state_dict=KGLD(config['model']).state_dict(),
                             run_metadata=config['run_metadata'], decoder_use_W_summary=True), run/'best.pt')
             exported = latent.run(str(config_path), str(run/'best.pt'), str(root/'latents'), 'cpu', 4)
+            with patch.object(latent, 'plot_comparison', side_effect=AssertionError):
+                data = latent.run(str(config_path), str(run/'best.pt'), str(root/'data'), 'cpu', 4,
+                                  no_plot=True)
+            for file in ('test_projection.csv', 'latent_features.csv', 'pca_parameters.json', 'metadata.json'):
+                self.assertEqual((data/file).read_bytes(), (exported/file).read_bytes())
+            self.assertFalse(list(data.glob('*.pdf')))
             protected = [raw, run/'best.pt', *exported.iterdir(), dev.processed_path]
             before = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in protected}
             with patch('sklearn.decomposition.PCA.fit', side_effect=AssertionError('must reuse PCA')), \
                     patch.object(latent, 'extract_condition_means', side_effect=AssertionError('must reuse means')):
                 output = continuous.run(str(exported), str(root/'continuous'))
+            with patch.object(continuous, 'plot_conditions', side_effect=AssertionError):
+                data_only = continuous.run(str(exported), str(root/'no_plot'), no_plot=True)
+            for file in ('metadata.json', 'plot_data.csv'):
+                self.assertEqual((data_only/file).read_bytes(), (output/file).read_bytes())
+            self.assertFalse(list(data_only.glob('*.png')))
             points = pd.read_csv(output/'plot_data.csv')
             metadata = json.loads((output/'metadata.json').read_text())
             self.assertEqual(len(points), 8)

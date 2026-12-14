@@ -14,15 +14,14 @@ from dataset import NCMAPSSDataset
 from evaluate import (_resolve_cycle_hi_path, _resolve_main_h5_path, associate,
                       load_evaluation_model, predict_cycles, read_evaluation_checkpoint,
                       read_reference, validate_keys)
+from experiments.plot.artifacts import COORDINATES, RTOL, ATOL
+from experiments.plot.plot_kgld_latent import plot_latent, projection_geometry
 from models import get_model_type
 from utils.linear_probe import extract_representations
 
-COORDINATES = ['representation_0', 'representation_1']
-COLORS = ['#0072B2', '#D55E00', '#009E73']
 FC_BASIS = ('utils/preprocess.py::construct_u: u=[W_mean(4), W_std(4), '
             'eye(n_fc)[Fc-1]]. No verified Short/Medium/Long mapping in this repository; '
             'use original one-indexed Fc identifiers.')
-RTOL, ATOL = 2e-5, 2e-6
 
 
 def flight_categories(dataset: NCMAPSSDataset, n_fc: int) -> pd.DataFrame:
@@ -98,58 +97,8 @@ def compare_saved_scores(points: pd.DataFrame, checkpoint_file: Path, digest: st
     return comparisons
 
 
-def plot_latent(points: pd.DataFrame, weight: np.ndarray, output: Path) -> dict:
-    """Use unmodified latent coordinates, equal scales and the same translated arrow in both panels."""
-    import matplotlib
-    matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
-
-    xy = points[COORDINATES].to_numpy()
-    low, high = xy.min(axis=0), xy.max(axis=0)
-    span = float(np.max(high - low))
-    if span == 0:
-        span = 1.0  # Drawing extent only; coordinates remain unchanged.
-    center = (low + high) / 2
-    direction = weight / np.linalg.norm(weight)
-    # Reserve a top band outside the full point cloud. Both arrow endpoints stay in it.
-    length = 0.28 * span
-    midpoint = np.array([center[0], high[1] + 0.27 * span])
-    start, end = midpoint - direction * length / 2, midpoint + direction * length / 2
-    xlim = [center[0] - 0.66 * span, center[0] + 0.66 * span]
-    ylim = [low[1] - 0.12 * span, high[1] + 0.52 * span]
-    with plt.rc_context({'font.family': 'serif', 'font.size': 10, 'axes.labelsize': 11,
-                         'figure.facecolor': 'white', 'axes.facecolor': 'white',
-                         'pdf.fonttype': 42, 'ps.fonttype': 42}):
-        fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.8), layout='constrained', sharex=True, sharey=True)
-        scatter = axes[0].scatter(*xy.T, c=points.hi_gt, cmap='viridis', s=15, alpha=.75,
-                                  edgecolors='none')
-        fig.colorbar(scatter, ax=axes[0], label='Reference HI', fraction=.046, pad=.035)
-        for fc, color in enumerate(COLORS, start=1):
-            selected = points.Fc.eq(fc)
-            axes[1].scatter(*xy[selected].T, color=color, s=15, alpha=.75,
-                            edgecolors='none', label=f'Fc {fc}')
-        axes[1].legend(loc='lower center', bbox_to_anchor=(.5, 1.02), ncol=3,
-                       frameon=False, handletextpad=.3, columnspacing=.9)
-        axes[0].set_title('(a) Reference health', pad=42)
-        axes[1].set_title('(b) Flight category', pad=42)
-        for ax in axes:
-            ax.set(xlabel=r'$\mu_{d,1}$', ylabel=r'$\mu_{d,2}$', xlim=xlim, ylim=ylim)
-            ax.set_aspect('equal', adjustable='box')
-            ax.set_axisbelow(True)
-            ax.grid(color='#e5e5e5', linewidth=.5)
-            ax.annotate('', xy=end, xytext=start,
-                        arrowprops=dict(arrowstyle='-|>', color='black', lw=1.6, mutation_scale=14))
-            ax.text(midpoint[0], high[1] + .46 * span, r'$a$: increasing HI', ha='center', va='center')
-        fig.savefig(output / 'latent_space.png', dpi=300, facecolor='white')
-        fig.savefig(output / 'latent_space.pdf', facecolor='white')
-        plt.close(fig)
-    return dict(xlim=xlim, ylim=ylim, arrow_start=start.tolist(), arrow_end=end.tolist(),
-                arrow='positive trained weight a; translated and uniformly scaled, not a time direction',
-                coordinates='original posterior means; no per-coordinate scaling or dimensionality reduction')
-
-
 def run(config_path: str, checkpoint_path: str, output_dir: str,
-        device: str | None = None, batch_size: int | None = None, threads: int = 2) -> Path:
+        device: str | None = None, batch_size: int | None = None, threads: int = 2, *, no_plot=False) -> Path:
     """Extract all test flights using shared inference and reference association; fit nothing."""
     output = Path(output_dir).resolve()
     if output.exists():
@@ -196,7 +145,7 @@ def run(config_path: str, checkpoint_path: str, output_dir: str,
     if before != after or hashlib.sha256(checkpoint_file.read_bytes()).hexdigest() != digest:
         raise RuntimeError('checkpoint or input source changed during inference')
     output.mkdir(parents=True, exist_ok=False)
-    plotting = plot_latent(points, weight, output)
+    plotting = projection_geometry(points, weight) if no_plot else plot_latent(points, weight, output)
     points.to_csv(output / 'latent_points.csv', index=False)
     metadata = dict(
         experiment='frozen KGLD two-dimensional degradation space and trained HI projection',
@@ -247,8 +196,9 @@ def main() -> None:
     parser.add_argument('--device', choices=['cpu', 'cuda'])
     parser.add_argument('--batch-size', type=int)
     parser.add_argument('--threads', type=int, default=2)
+    parser.add_argument('--no-plot', action='store_true')
     args = parser.parse_args()
-    run(args.config, args.checkpoint, args.output_dir, args.device, args.batch_size, args.threads)
+    run(args.config, args.checkpoint, args.output_dir, args.device, args.batch_size, args.threads, no_plot=args.no_plot)
 
 
 if __name__ == '__main__':

@@ -12,7 +12,8 @@ import pandas as pd
 
 from dataset import NCMAPSSDataset
 from evaluate import _resolve_main_h5_path, read_evaluation_checkpoint, validate_keys
-from experiments.analysis.visualize_latent_flight_category import KEYS, D_COLUMNS, C_COLUMNS
+from experiments.plot.artifacts import KEYS, D_COLUMNS, C_COLUMNS
+from experiments.plot.plot_continuous_conditions import plot_conditions, color_ranges
 
 
 def flight_conditions(dataset: NCMAPSSDataset, names: list[str], mean: np.ndarray,
@@ -123,55 +124,16 @@ def load_plot_data(latent_dir: Path) -> tuple[pd.DataFrame, dict, dict]:
     return points, provenance, pca
 
 
-def plot_conditions(points: pd.DataFrame, pca: dict, output: Path) -> dict:
-    """Use one full-test color scale per column and identical latent coordinates within each row."""
-    import matplotlib
-    matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
-    from matplotlib.colors import Normalize
-
-    columns = ['mean_mach', 'mean_altitude']
-    ranges = {c: dict(vmin=float(points[c].min()), vmax=float(points[c].max())) for c in columns}
-    ratio = pca['explained_variance_ratio']
-    with plt.rc_context({'font.family': 'serif', 'font.size': 10, 'axes.labelsize': 10,
-                         'figure.facecolor': 'white', 'axes.facecolor': 'white', 'pdf.fonttype': 42}):
-        fig = plt.figure(figsize=(10, 8), layout='constrained')
-        grid = fig.add_gridspec(2, 4, width_ratios=[1, .045, 1, .045])
-        axes = np.empty((2, 2), dtype=object)
-        for row in range(2):
-            for col in range(2):
-                axes[row, col] = fig.add_subplot(grid[row, 2 * col],
-                    sharex=axes[row, 0] if col else None, sharey=axes[row, 0] if col else None)
-        for col, condition in enumerate(columns):
-            norm = Normalize(**ranges[condition])
-            for row, xy_columns in enumerate([D_COLUMNS, ['PC1', 'PC2']]):
-                ax = axes[row, col]
-                scatter = ax.scatter(*points[xy_columns].to_numpy().T, c=points[condition],
-                    cmap='viridis', norm=norm, s=13, alpha=.75, edgecolors='none')
-                ax.set_aspect('equal', adjustable='box')
-                ax.set_axisbelow(True)
-                ax.grid(color='#e5e5e5', linewidth=.5)
-                ax.margins(.10)
-                ax.set_xlabel(r'$\mu_{d,1}$' if row == 0 else f'PC1 ({ratio[0]:.2%})')
-                ax.set_ylabel(r'$\mu_{d,2}$' if row == 0 else f'PC2 ({ratio[1]:.2%})')
-            fig.colorbar(scatter, cax=fig.add_subplot(grid[:, 2 * col + 1]),
-                         label='Mean Mach number' if col == 0 else 'Mean altitude (dev z-score)')
-        axes[0, 0].set_title('Flight mean Mach number', pad=12)
-        axes[0, 1].set_title('Flight mean altitude', pad=12)
-        fig.savefig(output / 'continuous_condition_latent.png', dpi=300, facecolor='white')
-        fig.savefig(output / 'continuous_condition_latent.pdf', facecolor='white')
-        plt.close(fig)
-    return ranges
-
-
-def run(latent_dir: str, output_dir: str) -> Path:
+def run(latent_dir: str, output_dir: str, *, no_plot=False) -> Path:
     """Supplement a validated exported experiment without network inference or refitting PCA."""
     output = Path(output_dir)
     if output.exists():
         raise FileExistsError(f'output directory already exists: {output}')
     points, metadata, pca = load_plot_data(Path(latent_dir))
     output.mkdir(parents=True, exist_ok=False)
-    metadata['color_ranges'] = plot_conditions(points, pca, output)
+    metadata['color_ranges'] = color_ranges(points)
+    if not no_plot:
+        plot_conditions(points, pca, output, ranges=metadata['color_ranges'])
     metadata['all_panels_same_test_keys'] = True
     points.to_csv(output / 'plot_data.csv', index=False)
     (output / 'metadata.json').write_text(json.dumps(metadata, indent=2, allow_nan=False), encoding='utf-8')
@@ -194,8 +156,9 @@ def main() -> None:
     parser.add_argument('--latent-dir', default='runs/kgld_latent_flight_category',
                         help='existing full posterior exports, dev PCA and provenance; prepare with visualize_latent_flight_category if absent')
     parser.add_argument('--output-dir', required=True)
+    parser.add_argument('--no-plot', action='store_true')
     args = parser.parse_args()
-    run(args.latent_dir, args.output_dir)
+    run(args.latent_dir, args.output_dir, no_plot=args.no_plot)
 
 
 if __name__ == '__main__':
