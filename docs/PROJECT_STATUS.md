@@ -1,6 +1,6 @@
 # KGLD 论文修订与实验交接
 
-**2026-12-28 · Phase 1 已交付，待验收。仅执行当前阶段。** 基线代码 [63d530e](https://github.com/weixiyue/kgld/tree/63d530ef6b9cb0f49db01e3174880eda34e024f8)，该版本的[历史重构记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/docs/PROJECT_STATUS.md)可追溯。
+**2026-12-28 · Phase 1 工程验收通过，Phase 2 已发布。仅执行当前阶段。** 基线代码 [63d530e](https://github.com/weixiyue/kgld/tree/63d530ef6b9cb0f49db01e3174880eda34e024f8)，该版本的[历史重构记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/docs/PROJECT_STATUS.md)可追溯。
 
 目标是补足 2025–2026 年对比，分别检验无标签标量 HI 和冻结表征能否恢复健康状态。每阶段一次提交交接，性能高低不作为通过条件。
 
@@ -15,50 +15,53 @@
 
 | 阶段 | 交付与验收重点 | 状态 |
 | --- | --- | --- |
-| 1 | DS03 论文基线核验 + NeurIPS 2025 Frame Projections 真实训练与线性探测 | 当前 |
-| 2 | 同任务 HI 对比。优先 UIHAE，再选 Contrastive HI 或 DTC-VAE。核验原文、代码及监督条件，完成可比模型的 DS03 训练和统一重评 | 待发布 |
+| 1 | DS03 论文基线核验 + NeurIPS 2025 Frame Projections 真实训练与线性探测 | 已验收，探测稳定性待复核 |
+| 2 | 同任务 HI 对比。优先 UIHAE，再选 Contrastive HI 或 DTC-VAE。核验原文、代码及监督条件，完成 DS03 训练、统一重评和探测复核 | 当前 |
 | 3 | H-CDE 慢状态与 KGLD 交叉探测，视原文可得性加入 DCD-VAE。比较相同健康水平下的额外工况信息 | 待发布 |
 | 4 | 固定 FiLM 比较双分支先验的四种组合，补工况不变对照、逐设备误差与关键模型多种子实验 | 待发布 |
 | 5 | 核验电池代码来源、容量标定和 ID/OOD 划分后迁移核心方法。按证据决定 DS03 留一工况实验，汇总论文表图及限制 | 待发布 |
 
 后续候选与依据：[UIHAE](https://doi.org/10.1016/j.measurement.2026.120571)、[Contrastive HI](https://doi.org/10.1109/TR.2024.3397394)、[H-CDE 源码](https://github.com/EPFL-IMOS/hcde/tree/b5cfa1e069bd824ad65fc0ad427dd0e828ebf936)、[DCD-VAE](https://doi.org/10.1016/j.ress.2024.110653)。H-CDE 原文采用 DS01 短航程，迁移 DS03 须报告改动。UIHAE 仅比较 HI 模块，缺少可靠细节时不凭摘要实现。当前 main 无电池入口，不据此推断服务器没有电池代码。
 
-## Phase 1 执行范围
+## Phase 1 验收结论
 
-### A. 固定参照结果
+[交付提交 bc2a261](https://github.com/weixiyue/kgld/commit/bc2a26111e10d94e9698b4a2017ebc4d91f87baf) · [原任务与证据](https://github.com/weixiyue/kgld/blob/bc2a26111e10d94e9698b4a2017ebc4d91f87baf/docs/PROJECT_STATUS.md) · [逐机汇总](PHASE1_TEST_AGGREGATES.csv)
 
-1. 从 [清单](../config/comparison/main.yaml) 中逐一核对 config.yaml、best.pt、实际 epoch、训练与划分种子、输入模式及参考 HI。论文四行依次为 KGLD、Proposal-C（Hybrid AE）、Residual-A（AE）、Residual-B（Regression）。第五项 test-kgld 独立标作探索，不能替换 KGLD。缺失的探索项不阻塞。严禁按 test 分数反选运行。
-2. 比较运行快照和当前默认值。默认 kgld.yaml 为 100 轮，README 的历史可视化提到 epoch 198。查实论文权重对应的训练预算、beta_c、lambda_spearman 及 decoder_use_W_summary。若启用，记录解码器实际拼接 8 维工况摘要与论文式 (12) 的差异。核实 models/inference.py 的完整 forward 与只取退化分支在计算依赖上的区别。本阶段不改旧模型、默认 YAML、损失、归一化、指标或选模。
-3. 从 utils/preprocess.py、dataset.py 及实际缓存确认设备和 flight 键。论文预期 train 为 1/2/3/4/5/7/8，val 为 6/9，test 为 10–15。历史 fit/val/test 分别 516/147/438 条，逐项核实，禁止硬编码替代检查。记录 X 按设备统计是否使用测试机全轨迹、W 和长度统计来源。沿用现有离线协议，不据此声称严格在线。
-4. 用已有权重重评，先 dry-run 再实跑。示例在仓库根执行，目录已存在就换新版本。缺权重时报告缺项，继续其余可执行工作，禁止补训旧模型或覆盖旧结果。
+- 评审通过，允许进入 Phase 2。核对父提交 974ee24、12 个文件变更、训练仅取 train X/mask、上游 IsoAlign 损失和两阶段映射、重载与仅表征探测路径。8 个变更 Python 文件通过语法解析。服务器报告 97 项测试通过，评审端没有 PyTorch、原始数据及权重，未独立重跑训练或测试。
+- 从 48 行重算 5 组 HI MAE/RMSE 和 3 组 OLS MAE/RMSE/R²，均与下方交付表六位小数一致。各组 U10–15 分别 66/59/93/77/76/67 条，共 438 条。三组探测目标矩一致。四个正式模型误差与 Table II、两项原始表征 R² 与 Table V 在稿件精度下一致。仅凭汇总无法核验逐 flight 键、原始权重哈希或四个轨迹指标。
+- Frame Projections 只按 DS03 适配版报告。OLS 384 维、秩 142，test R² = −27.662947。复算 U10 与 U13 合计占测试平方误差 99.78%。两条异常预测及贡献来自服务器报告。保留完整 OLS，暂不据此判断表征优劣。
+- 修稿时明确式 (12) 包含 8 维 W 摘要，区分分数仅依赖 X 与当前完整 forward 的实际调用。论文运行 200 轮选第 198 轮，初始化 seed 未知。X 采用各机全轨迹统计，只支持离线结果。另需核对 Table II 的 Prog 与代码 FC 分母差异，见下。
 
-```bash
-python -m experiments.comparison.run_comparison --config config/comparison/main.yaml --output-dir runs/comparison/revision_v1 --dry-run
-python -m experiments.comparison.run_comparison --config config/comparison/main.yaml --output-dir runs/comparison/revision_v1 --device cuda
-python -m experiments.probe.run_linear_probe_comparison --run-dirs runs/kgld runs/proposal_cnn_c --output-dir runs/probe/revision_v1 --device cuda
-```
+## Phase 2 执行范围
 
-检查 summary.json 和 comparison_summary.json 每项状态，退出码不能替代检查。核对论文 Table II 的 test MAE/RMSE（KGLD 0.036/0.049，Hybrid AE 0.072/0.092，A 0.086/0.113，B 0.300/0.356）及 Table V 表征 R²（0.945/0.844）。按论文精度对照，差异追溯至配置、权重、数据、参考值或指标。无法归因时标明未解，禁止改分数或按目标调参。
+**一个批次完成 A–C，再交接一次。** 主目标为补入近期原生无监督 HI 方法。先确认来源，随后直接实现、实测和提交。不要重新训练 KGLD、旧基线或 Frame Projections，不改 Phase 1 产物、默认清单或历史指标实现。
 
-### B. 交付一个真实新基线
+### A. 同任务 HI 复现
 
-[NeurIPS 2025 论文](https://proceedings.neurips.cc/paper_files/paper/2025/hash/b05616c9f202380cd3075ddabb6bf86d-Abstract-Conference.html) · [官方实现固定版本](https://github.com/eth-siplab/Learning-with-FrameProjections/tree/4461e916a107e7a64003286e72c866c62c647ba3)
+1. 优先查 [UIHAE，Measurement 2026](https://doi.org/10.1016/j.measurement.2026.120571) 和 [Contrastive HI，IEEE TR 2025](https://arxiv.org/abs/2208.13288)。核实能合法取得的全文、作者代码或本地论文，列出版本与方法章节、公式或函数。每个可核实的方法完成一次正式训练，最多两个，目标至少一个近期 HI。UIHAE 只做 HI 模块。若第一篇信息不全，直接继续第二篇。两篇都无法核实时才用 [DTC-VAE](https://doi.org/10.1109/TMECH.2021.3098737) 做经典对照，近期对比保持未完成。缺来源继续 B、C，不用摘要猜结构，不提交论文原件。
+2. 明确各方法的监督边界、输入、时间代理、健康参考集、损失、评分方向和原生标量提取规则。DS03 适配项与原文分开记录。只能用训练集构建特征学习目标或参考库，不用数值 HI/RUL、未来寿命或测试结果定方向、选模及调参。原方法若依赖额外标签或仅输出向量，单列说明，不伪造 HI。运行前固定 seed 42、训练预算和选模准则，按现有 DS03 离线协议及 516/147/438 划分运行。不扫参。
+3. 按 [新增基线](ADDING_BASELINE.md) 接入，复用 dataset、模型构建、checkpoint、推理及 evaluate.py。每种方法仅按实际需要增加模型、独立 YAML 和训练入口。沿用现有模块和测试，不另建框架。记录 mask、变长处理与每个 (unit, cycle) 唯一输出。统一高分健康，dev 拟合一次全局 Min–Max，test 只变换，不裁剪、不平滑。先合成短测和重载，再用可用 GPU 正式训练。
+4. 用独立修订清单或 runs 下的临时清单将四个原始论文来源与已完成的新 HI 合并，排除 test-kgld。通过 experiments.comparison.run_comparison 先 dry-run 再实跑到新目录。核对 summary.json 全部状态、参考键、非有限值、旧结果差异及 dev 缩放参数。保留每个新方法完整运行快照，README 给出训练和重评命令。
 
-- 对照论文与上游实际训练入口，记录采用的变体、对应文件/函数、投影参数、损失、推理特征和 DS03 适配。核实授权，避免复制未获许可的代码。保留 Fourier/Gabor 多视图、跨域实例对比与表征映射机制。不能用普通 FFT 特征或其他对比损失冒充原方法。若来源无法核实，交付 A 和已验证部分，注明限制。
-- 使用与 KGLD 同一批 DS03 flight 的传感器 X，处理有效 mask、截断和补齐。说明长度、通道、窗口和聚合策略，防止 padding 被作为有效信号。最终每个 (unit, cycle) 唯一一行。仅 train 预训练，按预定末轮或无标签 val 目标选模。不得用 HI、RUL、test 或下游探测分数选模型。
-- 推荐一个 models/ 模型文件、一个 config/baselines/ 独立 YAML、一个 experiments/baselines/ 入口。复用 utils/experiment.py、utils/checkpoint.py 和现有数据接口。若依赖确实需要新增才改 requirements.txt。README 补可复制的训练、重载和探测命令。
-- 仅进入冻结表征表。现有批量探测只支持部分模型，utils/linear_probe.py 默认还要求 hi 列。最小改动复用其设备划分、键校验、StandardScaler + OLS 和指标计算，允许仅拟合 representation，保持旧路径及输出兼容。严禁伪造 HI 列、改动无监督主表或将有标签回归输出作为原生 HI。仅 fit 设备拟合，报告特征维数、秩、test R²/MAE/RMSE。
-- 先做合成数据短测。具备 DS03、参考 HI 和可用 GPU 后，当前阶段只安排新模型 seed 42 一次正式训练，提前固定预算并保存配置，不扫参。输出建议 runs/training/frame_projections/v1_seed42 和 runs/probe/frame_projections/v1。保留 checkpoint 和重载后的测试结果。缺真实环境时完成可执行的实现与测试并标记部分完成，不能把 smoke 当论文结果。
+### B. 统一探测稳健性复核
 
-### C. 一次验收
+- 复用 Phase 1 的三个 checkpoint，对 KGLD mu_d、Proposal-C Z、Frame Projections 同时保留原 OLS，并单列 Ridge 敏感性分析。复用 utils/linear_probe.py 与现有入口，默认行为不变，避免另建平行脚本。特征冻结、float64，只用 516 条 fit 拟合 StandardScaler 和带截距 Ridge，147 条 val 按 RMSE 从 alpha = [0.001, 0.01, 0.1, 1, 10, 100, 1000] 选择，平局取较大值。各模型独立选择，保留 fit 参数，不用 val 重拟合。记录验证曲线及最终选值后再汇总 test。该诊断使用参考标签，不进入无监督 HI 表。
+- 报告三组 OLS/Ridge 的维数、秩、fit/val/test 指标，解释极端值。检查 U10 cycle 9、U13 cycle 54 的键、有效长度、mask、特征范围、标准化后范数和预测值。检查映射特征的近共线性、奇异值和系数范数。不得删除异常点、裁剪预测或按 test 改网格。若旧 checkpoint 不可用，报告缺项。
+- 复核原及新增 HI 的 FC。对每台测试机按 cycle 排序，令 d = 首值 − 末值。代码 utils/metrics.py 用 mean(d)，稿件式 (18) 用 mean(abs(d))，分子均取末值总体标准差。报告每台 d、两种分母和结果，非正分母标注无效风险。仅做离线核对，不静默改公式、名称或旧结果。
 
-- 运行 `python -m unittest discover -s tests -v`，报告实际通过、失败、跳过数。覆盖投影/损失数值对照、有效长度与掩码、有限梯度、重载后特征一致、冻结无更新、仅 fit 拟合及老模型回归。尽量扩展已有测试。至少核对一个固定小样本与上游实现或独立公式的误差。
-- 提交本页简报和至多一份小型汇总 CSV（可选，放 docs/）。列明每个方法的来源、状态、相对运行路径、实际种子、epoch、checkpoint SHA-256、样本数、主表六指标或探测三指标。附各测试设备 n、绝对误差和、平方误差和，探测另附目标和及平方和，便于从 GitHub 复算总体 MAE、RMSE、R²。保留足够精度，明确误差对应的输出类型。全量预测及机器日志不入库。
-- 记录起始 SHA、执行命令、环境、耗时、上游版本、适配差异、测试、异常和未验证事项。以 Git 提交历史定位交付 SHA。评审依据是可追溯性、无标签边界、数值正确和兼容性。真实训练缺失或论文来源不明时只作部分验收。
+### C. 可验收交付
 
-## 交付记录
+- 测试包括关键损失/评分与独立公式对照、有限梯度、mask、重载等价、无标签训练、仅 fit 拟合及改变 test 标签不影响 alpha。运行 `python -m unittest discover -s tests -v`，记录通过、失败、跳过和环境。每个已完成的新模型须有真实 DS03 训练及重评证据。
+- 在本页新增 Phase 2 交付记录，保留 Phase 1 结果。写清起始 SHA、来源、差异、指令、耗时、运行相对路径、seed、epoch、SHA-256、指标表、诊断和限制。提交一份小型 docs/PHASE2_TEST_AGGREGATES.csv，沿用第一阶段列，区分 scaled_hi、OLS、Ridge，补 alpha、每机首末 HI 等适用字段。保留足够精度复算各方法结果。不提交 runs 或绝对路径。
+- 仅在当前范围完成后标为待验收。来源或真实实验不足则标部分完成并说明缺什么。提交并推送后停止，报告 SHA，不启动 Phase 3。
 
-**Phase 1 · 待验收。** 从 GitHub `main` 快进至 `974ee24768bfe3483e8b8a81934dd965da6dd292` 后执行。旧模型重评 5/5、旧表征探测 2/2，均无跳过或失败。Frame Projections 完成一次 seed 42 正式 GPU 训练、独立重载与冻结探测。验收材料包括本节和 [逐设备测试汇总](PHASE1_TEST_AGGREGATES.csv)。
+## Phase 2 交付记录
+
+待执行。
+
+## Phase 1 交付记录
+
+**Phase 1 · 工程验收通过。** 从 GitHub `main` 快进至 `974ee24768bfe3483e8b8a81934dd965da6dd292` 后执行。旧模型重评 5/5、旧表征探测 2/2，均无跳过或失败。Frame Projections 完成一次 seed 42 正式 GPU 训练、独立重载与冻结探测。验收材料包括本节和 [逐设备测试汇总](PHASE1_TEST_AGGREGATES.csv)。
 
 ### A. 论文参照与来源
 
