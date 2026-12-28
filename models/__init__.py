@@ -6,10 +6,12 @@ from torch import nn
 
 from models.contrastive_hi import ContrastiveHI
 from models.frame_projections import FrameProjections
+from models.hcde import HCDE
 from models.kgld import KGLD
 from models.ocald import OCALD
 from models.proposal_cnn import ProposalCNN
 from models.residual import ResidualModel
+from models.uihae import UIHAE
 from models.vae import build_cvae_model, build_vae_model
 
 
@@ -29,6 +31,10 @@ def build_model(raw_config: dict[str, Any], model_config: dict[str, Any]) -> nn.
         Model with its own forward interface.
     """
     model_type = get_model_type(raw_config)
+    if model_type == 'hcde':
+        return HCDE(model_config)
+    if model_type == 'uihae':
+        return UIHAE(model_config)
     if model_type == 'contrastive_hi':
         return ContrastiveHI(model_config)
     if model_type == 'frame_projections':
@@ -66,6 +72,10 @@ def get_method_name(config: dict) -> str:
         pipeline = config['training']['pipeline']
         decoder_w = config['model'].get('decoder_use_w', False)
         return f'OCALD ({pipeline}, decoder W={decoder_w})'
+    if model_type == 'hcde':
+        return 'H-CDE (DS03)'
+    if model_type == 'uihae':
+        return 'UIHAE (DS03)'
     if model_type == 'contrastive_hi':
         return 'Contrastive HI (DS03)'
     if model_type == 'frame_projections':

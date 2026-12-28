@@ -135,7 +135,7 @@ def run_evaluation(
             raise FileExistsError(f'evaluation directory already exists: {output_dir}')
     h5_path = _resolve_main_h5_path(data_config)
     # No held-out dev units during evaluation; labels are associated separately.
-    window_mode = model_type == 'residual' and data_config.get('input_mode') == 'short_window'
+    window_mode = model_type in ('residual', 'uihae') and data_config.get('input_mode') == 'short_window'
     dataset_class = ShortWindowDataset if window_mode else NCMAPSSDataset
     dev_dataset = dataset_class(h5_path, None, flat, split='train', val_fraction=0.0)
     model = load_evaluation_model(raw, flat, checkpoint, dev_dataset)
@@ -222,7 +222,9 @@ def run_evaluation(
             n_windows=dict(dev=len(dev_dataset), test=len(test_dataset)),
             no_L_max_truncation=True, no_input_padding=True,
         )
-        metadata['scaling']['window_aggregation'] = 'mean per unit/cycle AFTER PCA and direction'
+        metadata['scaling']['window_aggregation'] = (
+            'mean per unit/cycle AFTER PCA and direction' if residual_state is not None
+            else 'mean encoded scalar per unit/cycle BEFORE dev scaling')
     write_evaluation_results(destination, dev, test, metadata, metrics, save_plots=save_plots)
     for split, values in metrics.items():
         print(split, {k: values[k] for k in ['mae','rmse','mape','monotonicity','trendability','fc','mi']}, flush=True)
@@ -307,12 +309,26 @@ def predict_cycles(
     model.eval()
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
     rows: list[tuple[int, int, float]] = []
+    window_sum = np.zeros(len(dataset.flight_keys)) if isinstance(dataset, ShortWindowDataset) else None
+    window_count = np.zeros_like(window_sum, dtype=np.int64) if window_sum is not None else None
+    offset = 0
     with torch.no_grad():
         for x, mask, u, W_seq, unit_id, cycle_id, _ in loader:
             scores = predict_health_score(model, x, mask, u, W_seq, device)
             if not torch.isfinite(scores).all():
                 raise FloatingPointError('nonfinite model scores')
-            rows.extend(zip(unit_id.tolist(), cycle_id.tolist(), scores.cpu().tolist(), strict=True))
+            if window_sum is None:
+                rows.extend(zip(unit_id.tolist(), cycle_id.tolist(), scores.cpu().tolist(), strict=True))
+            else:
+                indices = dataset.index[offset:offset + len(scores), 0]
+                np.add.at(window_sum, indices, scores.cpu().numpy())
+                np.add.at(window_count, indices, 1)
+                offset += len(scores)
+    if window_sum is not None:
+        if (window_count == 0).any() or offset != len(dataset):
+            raise ValueError('window inference did not cover every flight')
+        rows = [(*key, score) for key, score in zip(
+            dataset.flight_keys, window_sum / window_count, strict=True)]
     return pd.DataFrame(rows, columns=['unit', 'cycle', 'score']).sort_values(
         ['unit', 'cycle']).reset_index(drop=True)
 

@@ -23,7 +23,7 @@ HCDE_COMMIT = 'b5cfa1e069bd824ad65fc0ad427dd0e828ebf936'
 
 
 def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: str | None = None,
-        batch_size: int | None = None, split_config: str | None = None, ridge: bool = False) -> Path:
+        batch_size: int | None = None, split_config: str | None = None, ridge: bool = False, branch: str | None = None) -> Path:
     """Freeze a saved model; fit each probe on train devices and evaluate held-out devices."""
     output = Path(output_dir)
     if output.exists():
@@ -31,9 +31,11 @@ def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: 
     config, flat, checkpoint, checkpoint_file, device = read_evaluation_checkpoint(
         config_path, checkpoint_path, device)
     model_type = get_model_type(config)
-    if model_type not in ('kgld', 'ocald', 'proposal_cnn', 'frame_projections'):
+    if model_type not in ('kgld', 'ocald', 'proposal_cnn', 'frame_projections', 'hcde', 'contrastive_hi'):
         raise ValueError(f'unsupported linear probe model: {model_type}')
-    include_hi = model_type != 'frame_projections'
+    if branch is not None and (model_type, branch) not in (('kgld', 'condition'), ('hcde', 'fast')):
+        raise ValueError(f'unsupported representation branch {branch!r} for {model_type}')
+    include_hi = model_type not in ('frame_projections', 'hcde') and branch is None
     if config['data'].get('input_mode', 'flight') != 'flight':
         raise ValueError('current probe adapters require one complete model input per flight')
     batch_size = batch_size if batch_size is not None else config.get('evaluation', {}).get('batch_size', 64)
@@ -66,7 +68,10 @@ def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: 
             labelled[name] = associate(predict_cycles(model, dataset, device, batch_size), dataset.rul, reference)
         else:
             labelled[name] = reference.assign(split=name)
-        representations[name] = extract_representations(model, dataset, device, batch_size)
+        if branch is None:
+            representations[name] = extract_representations(model, dataset, device, batch_size)
+        else:
+            representations[name] = extract_representations(model, dataset, device, batch_size, branch=branch)
         reference_metadata[name] = dict(path=str(Path(path).resolve()), key_provenance=provenance,
                                        n_reference=len(reference), n_matched=len(labelled[name]))
     if include_hi:
@@ -78,13 +83,17 @@ def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: 
     descriptions = dict(kgld='mu_d, complete posterior mean used by HIHead',
                         ocald='mu_I, complete internal-block posterior mean after valid-prefix adaptation',
                         proposal_cnn='one-dimensional Proposal-C Z',
-                        frame_projections='concatenated mapped Fourier, time, and mapped Gabor embeddings')
+                        frame_projections='concatenated mapped Fourier, time, and mapped Gabor embeddings',
+                        contrastive_hi='10-dimensional encoder embedding before the OC-SVM',
+                        hcde='slow state after the current flight summary',
+                        condition='mu_c, complete KGLD condition posterior mean',
+                        fast='fast state at the last current-flight knot')
     metadata = dict(
         protocol='frozen-cycle-linear-probe-v1', supervised_representation_evaluation=True,
         target='DS03 reference HI, associated by unit/cycle', model_type=model_type,
         baseline_type=config.get('experiment', {}).get('baseline_type'),
-        representation=descriptions[model_type], representation_PCA=False,
-        feature_aggregation='none: current models return one vector per flight; duplicate keys rejected',
+        representation=descriptions[branch or model_type], representation_PCA=False,
+        feature_aggregation='one vector per flight; duplicate keys rejected',
         proposal_equivalence_note=('Z and final HI differ only by dev-global affine scaling; '
                                    'the two probes may produce identical results'),
         reference_method=dict(repository='https://github.com/EPFL-IMOS/hcde', commit=HCDE_COMMIT,
@@ -145,6 +154,7 @@ def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--branch', choices=('condition', 'fast'))
     parser.add_argument('--config', required=True, help='training run/config.yaml')
     parser.add_argument('--checkpoint', help='defaults to saved run/best.pt')
     parser.add_argument('--output-dir', required=True, help='new independent probe directory')
@@ -158,7 +168,7 @@ def main() -> None:
         parser.error('--threads must be positive')
     torch.set_num_threads(args.threads)
     run(args.config, args.checkpoint, args.output_dir, args.device, args.batch_size, args.split_config,
-        ridge=args.ridge)
+        ridge=args.ridge, branch=args.branch)
 
 
 if __name__ == '__main__':

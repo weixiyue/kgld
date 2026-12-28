@@ -10,7 +10,8 @@ from sklearn.preprocessing import StandardScaler
 import torch
 from torch.utils.data import DataLoader
 
-from dataset import NCMAPSSDataset
+from dataset import NCMAPSSDataset, flight_trajectories
+from models.hcde import HCDE
 from evaluate import validate_keys
 from models.inference import extract_representation
 
@@ -18,25 +19,35 @@ RIDGE_ALPHAS = (0.001, 0.01, 0.1, 1, 10, 100, 1000)
 
 
 def extract_representations(model: torch.nn.Module, dataset: NCMAPSSDataset,
-                            device: str, batch_size: int) -> pd.DataFrame:
+                            device: str, batch_size: int, *, branch: str | None = None) -> pd.DataFrame:
     """Return complete health means/Z with unit/cycle keys; never sample or apply PCA.
 
-    The table interface is cycle-level. A future temporal model must return its
-    aggregated cycle vectors through this same keyed boundary, not extra labels.
-    Current models already emit one vector per flight; duplicates are errors.
+    H-CDE integrates each unit trajectory before emitting cycle-level vectors.
+    The other encoders process independent flights. Duplicate keys are errors.
     """
     model.requires_grad_(False).to(device).eval()
-    keys, vectors = [], []
-    loader = DataLoader(dataset, batch_size=batch_size, shuffle=False,
-                        generator=torch.Generator().manual_seed(0))
     with torch.no_grad():
-        for x, mask, _, w, units, cycles, _ in loader:
-            vector = extract_representation(model, x, mask, w, device)
-            if vector.ndim != 2 or not torch.isfinite(vector).all():
-                raise ValueError('expected one finite representation vector per flight')
-            keys.extend(zip(units.tolist(), cycles.tolist(), strict=True))
-            vectors.append(vector.cpu().numpy())
-    values = np.concatenate(vectors).astype(np.float64)
+        if isinstance(model, HCDE):
+            keys, *packed = flight_trajectories(dataset, model.fast_length)
+            _, slow, fast = model(*(value.to(device) for value in packed))
+            values = (fast if branch == 'fast' else slow).cpu().numpy()
+        else:
+            keys, vectors = [], []
+            loader = DataLoader(dataset, batch_size=batch_size, shuffle=False,
+                                generator=torch.Generator().manual_seed(0))
+            for x, mask, u, w, units, cycles, _ in loader:
+                if branch is None:
+                    vector = extract_representation(model, x, mask, w, device)
+                else:
+                    vector = extract_representation(model, x, mask, w, device, u=u, branch=branch)
+                if vector.ndim != 2 or len(vector) != len(units):
+                    raise ValueError('expected one representation vector per flight')
+                keys.extend(zip(units.tolist(), cycles.tolist(), strict=True))
+                vectors.append(vector.cpu().numpy())
+            values = np.concatenate(vectors)
+    if not np.isfinite(values).all():
+        raise ValueError('expected finite representations')
+    values = values.astype(np.float64)
     frame = pd.DataFrame(keys, columns=['unit', 'cycle'])
     validate_keys(frame, 'probe representations')
     features = pd.DataFrame(values, columns=[f'representation_{i}' for i in range(values.shape[1])])

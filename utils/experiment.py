@@ -79,7 +79,7 @@ def start_run(config_path: str, run_dir: str | None, model_type: str,
     for key in ('cycle_hi_path', 'test_cycle_hi_path', 'processed_dir'):
         if data.get(key) is not None:
             data[key] = str(Path(data[key]).resolve())
-    dataset_class = (ShortWindowDataset if model_type == 'residual'
+    dataset_class = (ShortWindowDataset if model_type in ('residual', 'uihae')
                      and data.get('input_mode') == 'short_window' else NCMAPSSDataset)
     train = dataset_class(data['h5_path'], None, data, split='train',
                            val_fraction=data['val_split'], random_seed=training['split_seed'])

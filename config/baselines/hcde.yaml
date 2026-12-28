@@ -1,0 +1,31 @@
+model_type: hcde
+source:
+  paper: https://arxiv.org/abs/2509.00639
+  repository: https://github.com/EPFL-IMOS/hcde
+  commit: b5cfa1e069bd824ad65fc0ad427dd0e828ebf936
+  variant: causal per-flight DS03 adaptation
+data:
+  h5_path: data/raw/N-CMAPSS_DS03-012.h5
+  input_mode: flight
+  downsample_factor: 10
+  sensor_threshold: 0.001
+  n_fc: 3
+  val_split: 0.2
+model:
+  in_features: 14
+  condition_dim: 4
+  hidden_dim: 64
+  slow_dim: 5
+  fast_dim: 10
+  path_dim: 10
+  gamma: 10.0
+  fast_length: 16
+  cycle_scale: 100.0
+training:
+  seed: 42
+  split_seed: 42
+  epochs: 60
+  learning_rate: 0.005
+  weight_decay: 0.00001
+  max_grad_norm: 1.0
+  checkpoint_selection: last_epoch

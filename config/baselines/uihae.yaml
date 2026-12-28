@@ -1,0 +1,27 @@
+model_type: uihae
+source:
+  paper: https://doi.org/10.1016/j.measurement.2026.120571
+  variant: HI module, Fig. 5–6 and equations 5–14, DS03 adaptation
+data:
+  h5_path: data/raw/N-CMAPSS_DS03-012.h5
+  input_mode: short_window
+  downsample_factor: 10
+  sensor_threshold: 0.001
+  n_fc: 3
+  val_split: 0.2
+  window_length: 50
+  stride: 1
+model:
+  in_features: 14
+  condition_dim: 4
+training:
+  seed: 42
+  split_seed: 42
+  epochs: 20
+  learning_rate: 0.00001
+  weight_decay: 0.001
+  batch_size: 512
+  correlation_weight: 0.5
+  checkpoint_selection: last_epoch
+evaluation:
+  batch_size: 512

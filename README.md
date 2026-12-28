@@ -266,10 +266,10 @@ python -m experiments.probe.evaluate_linear_probe --config runs/proposal_cnn_c/c
 
 默认读取运行快照对应的 best.pt，可用 `--checkpoint` 指定其他已确认权重；输出目录必须尚不存在。
 可用 `--device cpu`；`--batch-size` 只改变推理批量，不改变拟合/评价样本。
-支持 KGLD（及相同健康分支的现有 VAE/cVAE）、OCALD、Proposal-C，不支持 Residual。
+支持 KGLD（及相同健康分支的现有 VAE/cVAE）、OCALD、Proposal-C、Frame Projections、Contrastive HI 和 H-CDE。
 KGLD 提取 HIHead 实际使用的完整 mu_d；OCALD 复用有效前缀适配后取完整 mu_I；Proposal-C 取1维Z。
 全部 eval/no_grad 并冻结参数，不采样、不做 PCA、不微调。当前均每flight一次输出，重复键直接报错。
-未来模型可向 `utils/linear_probe.py` 的键表接口提供已按 cycle 平均的完整慢状态，不新增空模型实现。
+H-CDE 按设备顺序积分，默认输出每个 flight 结束后的慢状态。
 
 `representation` 与公共最终标量 `hi` 分别拟合独立的 sklearn `StandardScaler → LinearRegression(fit_intercept=True)`。
 只在表征训练设备拟合新增 scaler/回归器；验证设备只作诊断，测试指标按全部cycle等权合并计算。
@@ -289,7 +289,7 @@ val=[6,9]，test=[10,11,12,13,14,15]，分别516/147/438个cycle；该集合不�
 方法参考 H-CDE commit `b5cfa1e069bd824ad65fc0ad427dd0e828ebf936`：
 `src/train/task.py::get_latent_space` 的线性回归使用完整末端慢状态，PCA仅用于分析；
 `src/model/hcde.py` 返回 d_all，`src/train/train.py::MappingTrainer.compute_loss` 将其记录为latent。
-本项目只借鉴冻结表征→训练设备拟合→测试评价，改用DS03参考HI，不迁入H-CDE模型、DS01目标或其数据协议。
+冻结探测沿用训练设备拟合、测试设备评价的做法，目标为 DS03 参考 HI。H-CDE 的 DS03 训练见下节。
 
 ## Frame Projections
 
@@ -335,6 +335,45 @@ OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 \
 冻结表征探测入口 `experiments.probe.evaluate_linear_probe` 的可选 `--ridge` 保留 OLS，
 同时输出验证集选择 alpha 的表征 Ridge 结果及参数。完整命令、来源与适配细节见
 [Phase 2 交付记录](docs/PROJECT_STATUS.md#phase-2-交付记录)。
+
+## Phase 3 H-CDE、UIHAE 与交叉探测
+
+H-CDE 用设备内累积慢 CDE 和 flight 内快 CDE 预测传感器，输出完整慢／快状态。
+UIHAE 在未截断的 50 步窗口上训练，仅实现论文的 HI 模块。两个新模型使用 seed 42
+和公共训练设备，取末轮。独立运行目录必须尚不存在。合成短测可使用临时配置、
+`--device cpu --smoke`。选择空闲 GPU 后执行以下命令。
+
+```bash
+python -m experiments.baselines.train_hcde --config config/baselines/hcde.yaml \
+  --run-dir runs/training/hcde/v1_seed42 --device cuda --threads 2
+python -m experiments.baselines.train_uihae --config config/baselines/uihae.yaml \
+  --run-dir runs/training/uihae/v1_seed42 --device cuda --threads 2
+python evaluate.py --config runs/training/uihae/v1_seed42/config.yaml \
+  --output-dir runs/comparison/revision_v3_uihae --device cuda --threads 2
+
+phase3_probe () {
+  local name="$1" source_run="$2"
+  shift 2
+  OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python -m experiments.probe.evaluate_linear_probe \
+    --config "$source_run/config.yaml" --checkpoint "$source_run/best.pt" \
+    --output-dir "runs/probe/revision_v3/$name" --device cpu --threads 2 --ridge "$@"
+}
+phase3_probe hcde_slow runs/training/hcde/v1_seed42
+phase3_probe hcde_fast runs/training/hcde/v1_seed42 --branch fast
+phase3_probe kgld_mu_d runs/kgld
+phase3_probe kgld_mu_c runs/kgld --branch condition
+phase3_probe proposal_c runs/proposal_cnn_c
+phase3_probe contrastive_hi runs/training/contrastive_hi/v1_seed42
+
+OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python -m experiments.probe.evaluate_cross_probes \
+  --probe-dir runs/probe/revision_v3 --uihae-dir runs/comparison/revision_v3_uihae \
+  --phase2-evaluations runs/comparison/revision_v2/evaluations \
+  --output-dir runs/analysis/revision_v3_cross
+```
+
+最后一步核对 Phase 2 五项与 UIHAE 的参考键和值，保存工况预测、拟合参数和逐设备统计。
+工况目标为标准化后有效步的 flight 均值。用同一 fit-only OLS 比较参考 HI 单独预测与
+参考 HI 加冻结表征的预测。协议、局限和结果见 [Phase 3 交付记录](docs/PROJECT_STATUS.md#phase-3-交付记录)。
 
 ## W-summary 配对消融
 

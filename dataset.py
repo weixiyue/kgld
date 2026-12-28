@@ -23,7 +23,7 @@ def resample_flights(x: torch.Tensor, mask: torch.Tensor, length: int) -> torch.
         raise ValueError('resampling requires at least one valid sample per flight')
     indices = torch.arange(x.shape[1], device=x.device).expand_as(mask)
     valid = indices.masked_fill(~mask, x.shape[1]).sort(dim=1).values
-    position = (counts[:, None] - 1) * torch.linspace(0, 1, length, device=x.device)
+    position = (counts[:, None] - 1) * torch.linspace(0, 1, length, device=x.device, dtype=x.dtype)
     left = position.long()
     right = torch.minimum(left + 1, counts[:, None] - 1)
     batch = torch.arange(len(x), device=x.device)[:, None]
@@ -412,3 +412,67 @@ class ShortWindowDataset(Dataset):
         unit, cycle = self.flight_keys[flight]
         return (self.flights_x[flight][start:stop], self.valid_mask, self.flights_u[flight],
                 self.flights_w[flight][start:stop], unit, cycle, int(start))
+
+
+class WithinUnitPairBatches(Sampler[list[int]]):
+    """Shuffle windows within units, then mix same-unit pairs across batches."""
+
+    def __init__(self, dataset: ShortWindowDataset, batch_size: int, seed: int):
+        if batch_size < 3:
+            raise ValueError('window batches must accommodate a same-unit triple')
+        units = dataset.samples[:, 0]
+        self.groups = [np.flatnonzero(units == unit) for unit in np.unique(units)]
+        if not self.groups or any(len(group) < 2 for group in self.groups):
+            raise ValueError('each training unit needs at least two windows')
+        self.batch_size = batch_size
+        self.rng = np.random.default_rng(seed)
+
+    def __iter__(self) -> Iterator[list[int]]:
+        pairs = []
+        for group in self.groups:
+            shuffled = self.rng.permutation(group).tolist()
+            if len(shuffled) % 2:
+                pairs.append(shuffled[-3:])
+                shuffled = shuffled[:-3]
+            pairs.extend(shuffled[i:i + 2] for i in range(0, len(shuffled), 2))
+        batch = []
+        for i in self.rng.permutation(len(pairs)):
+            pair = pairs[i]
+            if len(batch) + len(pair) > self.batch_size:
+                yield batch
+                batch = []
+            batch.extend(pair)
+        if batch:
+            yield batch
+
+
+def window_end_times(dataset: ShortWindowDataset) -> np.ndarray:
+    """Window endpoint in cumulative downsampled steps within each unit."""
+    elapsed: dict[int, int] = defaultdict(int)
+    offsets = np.empty(len(dataset.flight_keys), dtype=np.int64)
+    for index in sorted(range(len(dataset.flight_keys)), key=dataset.flight_keys.__getitem__):
+        unit, _ = dataset.flight_keys[index]
+        offsets[index] = elapsed[unit]
+        elapsed[unit] += len(dataset.flights_x[index])
+    flight, start = dataset.index.T
+    return offsets[flight] + start + dataset.window_length - 1
+
+
+def flight_trajectories(dataset: NCMAPSSDataset, fast_length: int) -> tuple:
+    """Pack independent, cycle-sorted units and preserve every original flight key."""
+    indices = sorted(range(len(dataset)), key=dataset.samples.__getitem__)
+    keys = [dataset.samples[i] for i in indices]
+    if not keys or len(set(keys)) != len(keys):
+        raise ValueError('trajectories require nonempty, unique flight keys')
+    signals = torch.cat((dataset.W_seq, dataset.x), dim=-1)[indices]
+    mask = dataset.mask[indices]
+    fast = resample_flights(signals, mask, fast_length).transpose(1, 2)
+    means = signals.masked_fill(~mask[..., None], 0).sum(dim=1) / mask.sum(dim=1, keepdim=True)
+    _, counts = np.unique([unit for unit, _ in keys], return_counts=True)
+    cycles = torch.tensor([cycle for _, cycle in keys], dtype=signals.dtype)
+    segments = counts.tolist()
+    pad = torch.nn.utils.rnn.pad_sequence
+    means = pad(means.split(segments), batch_first=True)
+    cycles = pad(cycles.split(segments), batch_first=True)
+    valid = torch.arange(cycles.shape[1]) < torch.from_numpy(counts)[:, None]
+    return keys, means, cycles, valid, fast
