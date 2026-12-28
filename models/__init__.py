@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 from torch import nn
 
+from models.contrastive_hi import ContrastiveHI
 from models.frame_projections import FrameProjections
 from models.kgld import KGLD
 from models.ocald import OCALD
@@ -28,6 +29,8 @@ def build_model(raw_config: dict[str, Any], model_config: dict[str, Any]) -> nn.
         Model with its own forward interface.
     """
     model_type = get_model_type(raw_config)
+    if model_type == 'contrastive_hi':
+        return ContrastiveHI(model_config)
     if model_type == 'frame_projections':
         return FrameProjections(model_config)
     if model_type == 'ocald':
@@ -63,6 +66,8 @@ def get_method_name(config: dict) -> str:
         pipeline = config['training']['pipeline']
         decoder_w = config['model'].get('decoder_use_w', False)
         return f'OCALD ({pipeline}, decoder W={decoder_w})'
+    if model_type == 'contrastive_hi':
+        return 'Contrastive HI (DS03)'
     if model_type == 'frame_projections':
         return 'Frame Projections'
     if model_type == 'proposal_cnn':

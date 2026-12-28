@@ -57,7 +57,97 @@
 
 ## Phase 2 交付记录
 
-待执行。
+**Phase 2 · 部分完成，交付验收。** 起始提交 `8236b99bbfac25527f6d368cded0dab27315cbc4`。完成一项近期原生 HI 方法的 DS03 GPU 训练、五项 HI 统一重评和三组冻结表征复核。UIHAE 的方法来源仍不足。逐机复算数据见 [PHASE2_TEST_AGGREGATES.csv](PHASE2_TEST_AGGREGATES.csv)。
+
+### A. 来源、适配与正式运行
+
+- **UIHAE（Measurement 268, 120571）**。核对出版商预览、重庆交通大学机构知识库条目，并检索作者代码、开放全文与工作区论文。能确认论文把 HI 构造和基于相似度的 RUL 分成不同阶段，HI 使用注意力、工况门控融合及物理正则。可取得的正文片段缺 §2 的完整损失、权重、输入与标量读出细节，未核实作者实现，也无法独立确认 HI 训练的监督边界。该项停在资料核验。 [出版商预览](https://www.sciencedirect.com/science/article/pii/S0263224126002800) · [机构知识库](https://ir.specialsci.cn/cqjt/department/result?department=41db5bc78de7)
+- **Contrastive HI 原方法（IEEE TR 2025）**。依据作者预印本 arXiv:2208.13288v3（2024-05-28）的 §4.1.1、式 (1)、§4.1.2 和 §5.1，选铣削磨损方案。原方案用相近运转时间构造正样本、相远时间构造负候选，从正样本球外选最近的负样本。其原生标量来自健康样本线性 OC-SVM 的决策边界距离。铣削实例用 ±3 cycle、两层 2D CNN（32/64 filters，kernel 4）、10 维输出、Adam 0.0002、batch 256、1000 轮，参考集取每台训练铣床前 5 个 cycle。特征训练使用运行时间代理，原铣削实验的架构和结果选择使用验证磨损标签，评分还涉及移动平均、历史峰值记录及评估标定。论文、ETH 条目及作者仓库检索未找到可确认的官方实现，代码根据预印本独立编写。DTC-VAE 的回退条件未触发。 [作者预印本](https://arxiv.org/html/2208.13288v3) · [IEEE 论文记录](https://doi.org/10.1109/TR.2024.3397394)
+- **Contrastive HI（DS03）**。沿用离线 14 通道 X 缓存和 516/147/438 划分。先忽略 mask 外数据，按有效步顺序将每条 flight 重采样到 128 点，保留缓存的尾段截断。按传感器作输入通道改用两层 1D CNN，使用 stride 2、ReLU、4 段平均池化、10 维投影。仅将训练 flight 的当前 cycle 序号用于配对，跨设备和同设备均可配对，包含相同 cycle 且排除自身。超过 ±3 的 flight 为候选负样本，无球外候选时取距离最远的候选。正距离按 §4.1.1 文字取均值（式 (1) 写为求和），用欧氏距离、margin 1 和逐 anchor hinge 均值。每轮全 516 条训练 flight 各作一次 anchor，500 轮共 500 步，末轮选模。仅使用训练设备前五个 cycle 的 35 条记录拟合 OC-SVM，固定 `nu=0.1`。早期健康为时间代理假设；训练和方向无需 HI、RUL、剩余寿命或验证标签。每条 flight 以 `(w·z+b)/‖w‖₂` 输出一个标量，inlier 侧为正。使用 dev 全局 Min–Max 后仅变换 test，不平滑、取历史峰值或裁剪。500 步、网络适配、margin、挖掘回退、`nu` 和带符号距离均为本次预先确定的 DS03 实现选择。
+- **运行产物**。`runs/training/contrastive_hi/v1_seed42`，seed 42，末轮 500，checkpoint SHA-256 `4c1c96bc270c4420034086dce507bcb64042c4f3e5ea3f886d4dd2a9280a9384`。GPU 训练命令耗时 11.49 秒，triplet loss 第 1、500 轮分别为 0.930911、0.005771。公共数据协议含 X 按各设备全轨迹统计，结果适用于离线比较。
+
+[修订清单](../config/comparison/phase2.yaml) dry-run 五项待执行。CPU 重评耗时 153.77 秒，`runs/comparison/revision_v2/summary.json` 五项成功、零跳过、零失败。四个原始来源的路径、实际 seed、epoch 与 SHA-256 见下方 Phase 1 交付表，逐 flight 原始分数、缩放 HI、dev/test 指标及缩放参数都与 Phase 1 重评相同。每项的参考 HI 键和值完全一致，每项 663 dev、438 test 条且分数有限。参考文件哈希与 Phase 1 相同，cycle 键仍采用已核验的单位内行序。
+
+| 方法 | test MAE | RMSE | Mon | Tren | FC | MI |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| KGLD | 0.035804 | 0.048970 | 0.284594 | 0.969705 | 0.924510 | 0.810861 |
+| Proposal-C | 0.072155 | 0.091764 | 0.167974 | 0.928970 | 0.850285 | 0.727262 |
+| Residual-A | 0.085983 | 0.112900 | 0.150433 | 0.715976 | 0.865851 | 0.499089 |
+| Residual-B | 0.300376 | 0.355775 | 0.063442 | 0.033404 | 0.186494 | 0.024351 |
+| Contrastive HI (DS03) | 0.378508 | 0.428866 | 0.041312 | 0.183128 | 0.211771 | 0.064661 |
+
+下表的 `scale` 和 `offset` 由 663 个 dev 原始分数拟合，逐条验证 `HI = score × scale + offset`，test 使用同一参数。
+
+| 方法 | dev raw min | dev raw max | scale | offset | test HI min | test HI max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| KGLD | -1.884935975 | 0.7040560246 | 0.3862507108 | 0.7280578601 | -0.00273630 | 1.01417524 |
+| Proposal-C | -13.3813591 | 5.099556923 | 0.05410987198 | 0.7240636278 | -0.01433010 | 1.02727838 |
+| Residual-A | -1.52192459 | 0.4219572078 | 0.5144345716 | 0.7829306246 | -0.05311558 | 0.99084008 |
+| Residual-B | -12.89312602 | 4.765312772 | 0.05663014788 | 0.730139633 | 0.04744632 | 0.97682225 |
+| Contrastive HI (DS03) | -0.1844387801 | 0.6370240808 | 1.217340488 | 0.2245247946 | 0.03877032 | 0.94938112 |
+
+### B. 冻结探测与 FC 复核
+
+同一批 516 fit、147 val、438 test flight 分别从既有 checkpoint 冻结提取 `mu_d`、Z 和拼接视图表征。三组特征与 Phase 1 CSV 逐元素一致，旧 OLS 预测逐值一致。新增 Ridge 使用同一 fit-only float64 StandardScaler，带截距 SVD Ridge 的参数也只用 fit 训练，从 147 条 val 的 RMSE 选 alpha，平局取较大值。保存选中的候选参数直接预测。维数／秩使用同一标准化 fit 设计矩阵的 OLS 报告秩。
+
+| 表征 | 探测 | 维数／秩 | alpha | fit R² / MAE / RMSE | val R² / MAE / RMSE | test R² / MAE / RMSE |
+| --- | --- | ---: | ---: | --- | --- | --- |
+| KGLD | OLS | 2 / 2 | — | 0.959839 / 0.037657 / 0.049055 | 0.946271 / 0.046038 / 0.056210 | 0.944792 / 0.047401 / 0.058045 |
+| KGLD | Ridge | 2 / 2 | 10 | 0.959343 / 0.037654 / 0.049356 | 0.948276 / 0.045013 / 0.055152 | 0.946103 / 0.046248 / 0.057351 |
+| Proposal-C | OLS | 1 / 1 | — | 0.867065 / 0.070315 / 0.089247 | 0.822350 / 0.087716 / 0.102210 | 0.844079 / 0.081266 / 0.097547 |
+| Proposal-C | Ridge | 1 / 1 | 100 | 0.844215 / 0.076679 / 0.096614 | 0.837968 / 0.083297 / 0.097614 | 0.856721 / 0.076394 / 0.093509 |
+| Frame Projections | OLS | 384 / 142 | — | 0.985511 / 0.022935 / 0.029464 | −15.786427 / 0.128646 / 0.993554 | −27.662947 / 0.148750 / 1.322578 |
+| Frame Projections | Ridge | 384 / 142 | 1000 | 0.120885 / 0.174479 / 0.229509 | −2.400137 / 0.214200 / 0.447158 | −4.103718 / 0.210041 / 0.558090 |
+
+| alpha | KGLD val RMSE | Proposal-C val RMSE | Frame Projections val RMSE |
+| ---: | ---: | ---: | ---: |
+| 0.001 | 0.056210352 | 0.102210075 | 1.226980442 |
+| 0.01 | 0.056209049 | 0.102208693 | 1.531832917 |
+| 0.1 | 0.056196056 | 0.102194886 | 1.633773408 |
+| 1 | 0.056069906 | 0.102058039 | 2.167590722 |
+| 10 | **0.055151602** | 0.100809005 | 1.375995224 |
+| 100 | 0.061045239 | **0.097614048** | 0.578975991 |
+| 1000 | 0.138736464 | 0.167371884 | **0.447157510** |
+
+探测产物依次为 `runs/probe/revision_v2/kgld`、`runs/probe/revision_v2/proposal_c`、`runs/probe/revision_v2/frame_projections`，耗时 28.11、31.54、7.96 秒。KGLD、Proposal-C 训练来源见下方 Phase 1 的原始记录；Frame Projections 使用 `runs/training/frame_projections/v1_seed42`、seed 42、epoch 75、SHA-256 `4795aea8b961f71dda2ed2b53f753704599c2b948f535942bb31ef321f49aa0a`。
+
+| Frame Projections flight | 有效 mask（从 0 起） | 原始特征 min / max | 标准化 min / max | 标准化 L2（Fourier 块） | 超出 fit 逐维范围 | 参考 HI / OLS / Ridge |
+| --- | --- | --- | --- | --- | ---: | --- |
+| U10 cycle 9 | 219–1541 连续，1323 步 | −1.16135 / 0.83327 | −2998.85 / 2999.08 | 5195.35（5195.25） | 45 | 0.95503 / 26.83005 / 10.78758 |
+| U13 cycle 54 | 219–1541 连续，1323 步 | −1.11608 / 0.76039 | −1122.57 / 1122.65 | 1946.08（1945.85） | 28 | 0.67256 / 10.33728 / 4.50134 |
+
+两条 (unit, cycle) 在 test 缓存和探测表各唯一出现一次。用 NaN 替换这两个真实 flight 的无效步，Frame Projections 特征和 Contrastive HI 原始分数重载后均逐元素一致。fit 标准化表征 L2 中位数 15.06、最大 78.94。映射 Fourier 的 128 维有 85 维在 fit 恒定，43 个非常数列中 45 对绝对相关系数大于 0.995，第 66 列（从 0 起）fit 标准差仅 `2.0614e-6`，两点在该列分别偏离 2999.08、1122.65 个标准差。映射 Gabor 也有一对列绝对相关系数接近 1。整体 fit 奇异值首项 210.010，第 142、143 项分别为 `1.4933e-3`、`1.5677e-5`，末项 `9.6388e-15`。OLS 使用相对阈值 `1e-6`，报告秩 142。Frame OLS/Ridge 的系数 L2 为 43.4584/0.0348。两点合计解释 OLS 和 Ridge 测试平方误差的 99.58% 和 81.61%。验证集 U6 cycle 8 也有类似偏离，OLS/Ridge 分别预测 12.94949/5.44313，贡献对应验证平方误差的 99.64%/69.46%。正则降低外推幅度与 RMSE，但 test MAE 从 0.148750 增至 0.210041，test R² 仍为负。保留全部记录与原预测。
+
+**FC 复核。** 测试机内按 cycle 排序，取每机 `d = first_hi − last_hi`，分子 `s` 为末值总体标准差。代码用 `exp(−s/mean(d))`，稿件式 (18) 用 `exp(−s/mean(abs(d)))`。两种分母对五项均为正。Residual-B 有三台单机 `d < 0`，Contrastive HI 有一台，绝对值分母使这两项的 FC 增大。
+
+| 方法 | U10 d | U11 d | U12 d | U13 d | U14 d | U15 d | mean(d) | mean(abs(d)) | 末值标准差 | 代码 FC | 式 (18) FC |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| KGLD | 0.756355 | 0.938539 | 0.821770 | 0.804591 | 0.984685 | 0.842239 | 0.858030 | 0.858030 | 0.067348 | 0.924510 | 0.924510 |
+| Proposal-C | 0.794585 | 1.029004 | 0.443739 | 0.946993 | 0.534516 | 0.708933 | 0.742962 | 0.742962 | 0.120496 | 0.850285 | 0.850285 |
+| Residual-A | 0.829300 | 0.919010 | 0.582463 | 0.704069 | 0.682926 | 0.659131 | 0.729483 | 0.729483 | 0.105076 | 0.865851 | 0.865851 |
+| Residual-B | 0.191171 | -0.012464 | -0.007950 | 0.209940 | 0.198112 | -0.014101 | 0.094118 | 0.105623 | 0.158058 | 0.186494 | 0.223927 |
+| Contrastive HI (DS03) | -0.065743 | 0.077885 | 0.178207 | 0.003888 | 0.056249 | 0.314030 | 0.094086 | 0.116000 | 0.146045 | 0.211771 | 0.283936 |
+
+### C. 验证与复算
+
+逐机 CSV 共 66 行，每组 test 均含 U10–15 的 66/59/93/77/76/67 条。按方法和输出类型分别累加 `n`、绝对误差和 `AE`、平方误差和 `SE` 及适用的目标矩 `Y`、`YY`，可复算 `MAE = AE/n`、`RMSE = sqrt(SE/n)` 和探测 `R² = 1 − SE/(YY − Y²/n)`。HI 表的 Mon 及 MI 是逐机均值，Tren 是逐机带符号趋势系数均值的绝对值。首末值支持复算两种 FC。逐机汇总已从服务器预测生成后重新读取并与评估 JSON 对照，最大容差为 HI 指标 `2e-15`、探测 R² `2e-13`。逐 flight 预测、训练快照、权重及拟合参数保留于对应运行目录。
+
+- 时间配对损失与独立欧氏距离枚举一致至 14 位小数，覆盖球外选择及球内回退，反向梯度有限。线性 OC-SVM 分数与独立的 sklearn 决策函数／法向量范数一致；真实 checkpoint 的两条固定测试 flight 也验证与独立矩阵计算相符。合成 CLI 在参考文件缺失时完成一次更新，后续补齐参考文件才执行公共评估；评估严格重载分数头，验证同键单行、有限分数及无重拟合。
+- Ridge 单测核验仅 fit 拟合、val 选 alpha、平局选择及改变 test 标签不影响参数；三组真实运行保留原 OLS。首轮全量测试发现结构消融探测重绑定函数时无法接收新参数的关键字默认值，改为可选位置参数并复跑。全量复跑 100 通过、0 失败、0 跳过（unittest 计时 138.97 秒）。
+- 环境为 Python 3.11.15、PyTorch 2.5.1+cu121、CUDA 12.1、cuDNN 9.1、驱动 595.80、RTX 3090、NumPy 2.4.6、SciPy 1.17.1、pandas 3.0.3、scikit-learn 1.9.1、h5py 3.16.0。GPU 训练和 Frame Projections 特征提取在宿主机的第二张 GPU 上执行。单 seed 结果用于本次 DS03 比较。
+
+执行命令如下。比较和探测命令读取已保存 checkpoint，输出目录均为首次创建。
+
+```bash
+CUDA_VISIBLE_DEVICES=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python -m experiments.baselines.train_contrastive_hi --config config/baselines/contrastive_hi.yaml --run-dir runs/training/contrastive_hi/v1_seed42 --device cuda --threads 2
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 python -m experiments.comparison.run_comparison --config config/comparison/phase2.yaml --dry-run
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 python -m experiments.comparison.run_comparison --config config/comparison/phase2.yaml --device cpu
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 python -m experiments.probe.evaluate_linear_probe --config runs/kgld/config.yaml --checkpoint runs/kgld/best.pt --output-dir runs/probe/revision_v2/kgld --device cpu --threads 4 --ridge
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 python -m experiments.probe.evaluate_linear_probe --config runs/proposal_cnn_c/config.yaml --checkpoint runs/proposal_cnn_c/best.pt --output-dir runs/probe/revision_v2/proposal_c --device cpu --threads 4 --ridge
+CUDA_VISIBLE_DEVICES=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python -m experiments.probe.evaluate_linear_probe --config runs/training/frame_projections/v1_seed42/config.yaml --checkpoint runs/training/frame_projections/v1_seed42/best.pt --output-dir runs/probe/revision_v2/frame_projections --device cuda --threads 2 --ridge
+OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v
+```
+
 
 ## Phase 1 交付记录
 

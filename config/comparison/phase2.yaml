@@ -1,0 +1,13 @@
+experiment_name: phase2_hi
+runs:
+  - name: KGLD
+    path: runs/kgld
+  - name: Proposal-C
+    path: runs/proposal_cnn_c
+  - name: Residual-A
+    path: runs/residual_a_short_window
+  - name: Residual-B
+    path: runs/residual_b_short_window
+  - name: Contrastive HI (DS03)
+    path: runs/training/contrastive_hi/v1_seed42
+output_dir: runs/comparison/revision_v2

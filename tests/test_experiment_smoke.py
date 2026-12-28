@@ -133,6 +133,38 @@ class ExperimentSmoke(unittest.TestCase):
                     with self.assertRaises(FileExistsError):
                         run_evaluation(str(output / 'config.yaml'), str(output / 'best.pt'), str(output), 'cpu')
 
+            config = yaml.safe_load((ROOT / 'config/baselines/contrastive_hi.yaml').read_text())
+            config['data'].update(h5_path=str(raw), downsample_factor=2, processed_dir=str(root / 'processed'),
+                cycle_hi_path=str(root / 'absent_dev.h5'), test_cycle_hi_path=str(root / 'absent_test.h5'))
+            source = root / 'contrastive.yaml'
+            source.write_text(yaml.safe_dump(config))
+            output = root / 'contrastive_train'
+            result = subprocess.run([sys.executable, '-m', 'experiments.baselines.train_contrastive_hi',
+                                     '--config', str(source), '--run-dir', str(output), '--smoke', '--device', 'cpu'],
+                                    cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            cp = torch.load(output / 'best.pt', map_location='cpu', weights_only=False)
+            train = NCMAPSSDataset(str(raw), config=config['data'])
+            self.assertEqual(cp['config'], yaml.safe_load((output / 'config.yaml').read_text()))
+            self.assertEqual((cp['epoch'], cp['selection'], cp['seed']), (1, 'last_epoch', 42))
+            self.assertEqual(cp['run_metadata']['healthy_reference_keys'],
+                             [list(key) for key in train.samples if key[1] <= 5])
+            self.assertEqual(cp['run_metadata']['n_train'], 96)
+            for split in ('dev', 'test'):
+                (root / f'absent_{split}.h5').write_bytes((root / f'cycle_{split}.h5').read_bytes())
+            from unittest.mock import patch
+            with patch('models.contrastive_hi.OneClassSVM.fit', side_effect=AssertionError('unexpected refit')):
+                evaluated = run_evaluation(str(output / 'config.yaml'), str(output / 'best.pt'),
+                                           str(root / 'contrastive_eval'), 'cpu', save_plots=False)
+            scores = pd.read_csv(evaluated / 'scores.csv', float_precision='round_trip')
+            self.assertEqual(scores.groupby('split').size().to_dict(), {'dev': 144, 'test': 48})
+            self.assertFalse(scores.duplicated(['unit', 'cycle']).any())
+            self.assertTrue(np.isfinite(scores[['score', 'hi', 'hi_gt']]).all().all())
+            model = build_model(cp['config'], cp['config']['model'])
+            model.load_state_dict(cp['model_state_dict'])
+            test = NCMAPSSDataset(str(raw), config=config['data'], split='test')
+            np.testing.assert_array_equal(predict_cycles(model, test).score, scores.loc[scores.split.eq('test'), 'score'])
+
             config = yaml.safe_load((ROOT / 'config/baselines/frame_projections.yaml').read_text())
             config['data'].update(h5_path=str(raw), downsample_factor=2, processed_dir=str(root / 'processed'),
                 cycle_hi_path=str(root / 'cycle_dev.h5'), test_cycle_hi_path=str(root / 'cycle_test.h5'))

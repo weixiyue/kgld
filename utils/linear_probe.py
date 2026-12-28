@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LinearRegression
+from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -13,6 +13,8 @@ from torch.utils.data import DataLoader
 from dataset import NCMAPSSDataset
 from evaluate import validate_keys
 from models.inference import extract_representation
+
+RIDGE_ALPHAS = (0.001, 0.01, 0.1, 1, 10, 100, 1000)
 
 
 def extract_representations(model: torch.nn.Module, dataset: NCMAPSSDataset,
@@ -128,8 +130,8 @@ def regression_metrics(target: np.ndarray, prediction: np.ndarray) -> dict:
 
 
 def fit_linear_probes(dev: pd.DataFrame, test: pd.DataFrame, split: dict,
-                      *, include_hi: bool = True) -> tuple[pd.DataFrame, dict, dict]:
-    """Fit independent scaler+OLS pipelines on fit_units; expose numeric fitted state."""
+                      *, include_hi: bool = True, ridge: bool = False) -> tuple[pd.DataFrame, dict, dict]:
+    """Fit OLS on fit units and optionally choose a representation Ridge on val."""
     features = [c for c in dev if c.startswith('representation_')]
     if not features:
         raise ValueError('no cycle representation columns supplied')
@@ -140,6 +142,9 @@ def fit_linear_probes(dev: pd.DataFrame, test: pd.DataFrame, split: dict,
     if set(dev.unit) != set(split['fit_units'] + split['val_units']) or set(test.unit) != set(split['test_units']):
         raise ValueError('probe table devices do not match the resolved partition')
     fit = frame.probe_split.eq('fit')
+    val = frame.probe_split.eq('val')
+    if ridge and not val.any():
+        raise ValueError('Ridge alpha selection requires validation flights')
     metrics, parameters = {}, {}
     inputs = {'representation': features}
     if include_hi:
@@ -159,6 +164,23 @@ def fit_linear_probes(dev: pd.DataFrame, test: pd.DataFrame, split: dict,
             singular_values=regression.singular_.tolist(), scaler_mean=scaler.mean_.tolist(),
             scaler_var=scaler.var_.tolist(), scaler_scale=scaler.scale_.tolist(),
             coefficient=regression.coef_.tolist(), intercept=float(regression.intercept_))
+        if ridge and name == 'representation':
+            x_fit, x_val = scaler.transform(x[fit]), scaler.transform(x[val])
+            candidates, validation_curve = {}, []
+            for alpha in RIDGE_ALPHAS:
+                candidate = Ridge(alpha=alpha, fit_intercept=True, solver='svd').fit(x_fit, y[fit])
+                val_rmse = float(np.sqrt(np.mean((y[val] - candidate.predict(x_val)) ** 2)))
+                candidates[alpha] = candidate
+                validation_curve.append(dict(alpha=alpha, rmse=val_rmse))
+            selected = min(validation_curve, key=lambda row: (row['rmse'], -row['alpha']))
+            best = candidates[selected['alpha']]
+            parameters['representation_ridge'] = dict(parameters[name], alpha=best.alpha,
+                validation_curve=validation_curve, coefficient=best.coef_.tolist(),
+                intercept=float(best.intercept_))
+            frame['predicted_hi_representation_ridge'] = best.predict(scaler.transform(x))
+    for name in parameters:
+        prediction = frame[f'predicted_hi_{name}'].to_numpy()
+        y = frame.hi_gt.to_numpy(dtype=float)
         metrics[name] = {}
         for group in ('fit', 'val', 'test'):
             selected = frame.probe_split.eq(group)

@@ -7,20 +7,7 @@ from torch import Tensor, nn
 import torch.nn.functional as F
 
 
-def resample_flights(x: Tensor, mask: Tensor, length: int) -> Tensor:
-    """Interpolate the ordered valid samples onto a normalized flight-time grid."""
-    counts = mask.sum(dim=1)
-    if (counts == 0).any():
-        raise ValueError('Frame Projections requires at least one valid sample per flight')
-    indices = torch.arange(x.shape[1], device=x.device).expand_as(mask)
-    valid = indices.masked_fill(~mask, x.shape[1]).sort(dim=1).values
-    position = (counts[:, None] - 1) * torch.linspace(0, 1, length, device=x.device)
-    left = position.long()
-    right = torch.minimum(left + 1, counts[:, None] - 1)
-    batch = torch.arange(len(x), device=x.device)[:, None]
-    a = x[batch, valid.gather(1, left)]
-    b = x[batch, valid.gather(1, right)]
-    return torch.lerp(a, b, (position - left).unsqueeze(-1)).transpose(1, 2).contiguous()
+from dataset import resample_flights
 
 
 def gabor_spectrum(length: int, scales: Tensor) -> Tensor:

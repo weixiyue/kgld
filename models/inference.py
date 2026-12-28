@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from torch import Tensor, nn
 
+from models.contrastive_hi import ContrastiveHI
 from models.frame_projections import FrameProjections
 from models.kgld import KGLD
 from models.ocald import OCALD, to_valid_prefix
@@ -12,6 +13,8 @@ from models.proposal_cnn import ProposalCNN
 def predict_health_score(model: nn.Module, x: Tensor, mask: Tensor, u: Tensor,
                          w: Tensor, device: str = 'cpu') -> Tensor:
     """Return one raw health score per flight, before dev scaling."""
+    if isinstance(model, ContrastiveHI):
+        return model.health_score(x.to(device), mask.to(device))
     if isinstance(model, OCALD):
         return model.health_score(x.to(device), w.to(device), mask.to(device))
     if isinstance(model, ProposalCNN):
@@ -45,6 +48,8 @@ def score_description(model_type: str, window_mode: bool) -> str:
                 'no sigmoid or sign selection')
     if model_type == 'ocald':
         return '-score(mu_I), deterministic posterior mean'
+    if model_type == 'contrastive_hi':
+        return 'signed Euclidean distance to train healthy-prefix linear OC-SVM plane, positive toward inliers'
     if model_type == 'proposal_cnn':
         return 'Proposal-C scalar Z, no sign conversion'
     if model_type == 'residual':

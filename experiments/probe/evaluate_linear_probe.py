@@ -23,7 +23,7 @@ HCDE_COMMIT = 'b5cfa1e069bd824ad65fc0ad427dd0e828ebf936'
 
 
 def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: str | None = None,
-        batch_size: int | None = None, split_config: str | None = None) -> Path:
+        batch_size: int | None = None, split_config: str | None = None, ridge: bool = False) -> Path:
     """Freeze a saved model; fit each probe on train devices and evaluate held-out devices."""
     output = Path(output_dir)
     if output.exists():
@@ -73,7 +73,8 @@ def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: 
         labelled['dev'], labelled['test'], hi_scaling = scale_dev_test(labelled['dev'], labelled['test'])
     dev_features = join_probe_features(representations['dev'], labelled['dev'], include_hi=include_hi)
     test_features = join_probe_features(representations['test'], labelled['test'], include_hi=include_hi)
-    predictions, metrics, parameters = fit_linear_probes(dev_features, test_features, split, include_hi=include_hi)
+    predictions, metrics, parameters = fit_linear_probes(
+        dev_features, test_features, split, include_hi=include_hi, ridge=ridge)
     descriptions = dict(kgld='mu_d, complete posterior mean used by HIHead',
                         ocald='mu_I, complete internal-block posterior mean after valid-prefix adaptation',
                         proposal_cnn='one-dimensional Proposal-C Z',
@@ -111,6 +112,13 @@ def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: 
     else:
         for key in ('proposal_equivalence_note', 'original_six_metrics'):
             del metadata[key]
+    if ridge:
+        metadata.update(
+            ridge_probe='representation only; float64 StandardScaler and intercept Ridge with SVD solver',
+            ridge_alpha_selection='lowest held-out val RMSE; exact ties take larger alpha',
+            ridge_refit=False,
+            diagnostics='fit scores are training diagnostics; only Ridge alpha uses val RMSE',
+        )
     if hashlib.sha256(checkpoint_file.read_bytes()).hexdigest() != checkpoint_hash:
         raise ValueError('checkpoint changed during probe evaluation')
     output.mkdir(parents=True, exist_ok=False)
@@ -144,11 +152,13 @@ def main() -> None:
     parser.add_argument('--batch-size', type=int)
     parser.add_argument('--threads', type=int, default=2)
     parser.add_argument('--split-config', help='explicit fit_units/val_units YAML if provenance is missing')
+    parser.add_argument('--ridge', action='store_true', help='also fit the validation-selected representation Ridge')
     args = parser.parse_args()
     if args.threads < 1:
         parser.error('--threads must be positive')
     torch.set_num_threads(args.threads)
-    run(args.config, args.checkpoint, args.output_dir, args.device, args.batch_size, args.split_config)
+    run(args.config, args.checkpoint, args.output_dir, args.device, args.batch_size, args.split_config,
+        ridge=args.ridge)
 
 
 if __name__ == '__main__':

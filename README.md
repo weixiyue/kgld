@@ -316,6 +316,26 @@ python -m experiments.probe.evaluate_linear_probe \
 每阶段只进行一次更新。Frame Projections 仅用于冻结表征比较。上游实现、适配差异和
 正式运行结果见 [Phase 1 交付记录](docs/PROJECT_STATUS.md#交付记录)。
 
+## Contrastive HI 与 Phase 2 重评
+
+Contrastive HI 的 DS03 适配使用 train flight 的有效传感器步和 cycle 键。时间邻域构造
+半难三元组，每台 train 设备的前五个 cycle 拟合线性 OC-SVM。输出到决策面的有符号距离，
+正侧对应健康参考。重评用全 dev 拟合一次 Min–Max，再用同一尺度变换 test。
+
+```bash
+python -m experiments.baselines.train_contrastive_hi --config config/baselines/contrastive_hi.yaml \
+  --run-dir runs/training/contrastive_hi/v1_seed42 --device cuda --threads 2
+python -m experiments.comparison.run_comparison --config config/comparison/phase2.yaml --dry-run
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 \
+  python -m experiments.comparison.run_comparison --config config/comparison/phase2.yaml --device cpu
+```
+
+训练及重评输出目录须为新目录。复跑时可用新的 `--run-dir`，并更新独立清单中的运行路径和
+`--output-dir`。合成数据短测使用临时配置及 `--device cpu --smoke`，只做一次全批更新。
+冻结表征探测入口 `experiments.probe.evaluate_linear_probe` 的可选 `--ridge` 保留 OLS，
+同时输出验证集选择 alpha 的表征 Ridge 结果及参数。完整命令、来源与适配细节见
+[Phase 2 交付记录](docs/PROJECT_STATUS.md#phase-2-交付记录)。
+
 ## W-summary 配对消融
 
 `experiments.ablation.run_w_summary_ablation` 检验解码器接收 W-summary 对 HI 的影响。

@@ -1,0 +1,28 @@
+model_type: contrastive_hi
+source:
+  paper: https://doi.org/10.1109/TR.2024.3397394
+  author_preprint: https://arxiv.org/abs/2208.13288v3
+  variant: milling wear-assessment method, independent DS03 adaptation
+data:
+  h5_path: data/raw/N-CMAPSS_DS03-012.h5
+  input_mode: flight
+  downsample_factor: 10
+  sensor_threshold: 0.001
+  n_fc: 3
+  val_split: 0.2
+model:
+  in_features: 14
+  resample_length: 128
+  embedding_dim: 10
+training:
+  seed: 42
+  split_seed: 42
+  epochs: 500
+  learning_rate: 0.0002
+  positive_cycle_radius: 3
+  margin: 1.0
+  healthy_cycle_threshold: 5
+  svm_nu: 0.1
+  checkpoint_selection: last_epoch
+evaluation:
+  batch_size: 64

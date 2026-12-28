@@ -13,7 +13,7 @@ from unittest.mock import patch
 import h5py
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LinearRegression
+from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.metrics import r2_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -91,6 +91,31 @@ class LinearProbes(unittest.TestCase):
         _, _, rank = fit_linear_probes(tiny, test, dict(fit_units=[1], val_units=[], test_units=[4, 5]))
         self.assertTrue(rank['representation']['underdetermined'])
         self.assertTrue(rank['representation']['rank_deficient'])
+
+    def test_ridge_uses_val_for_alpha_and_retains_fit_only_parameters(self):
+        x = np.array([-2., -1., 1., 2., 7., 8.])
+        dev = pd.DataFrame(dict(unit=[1] * 4 + [2] * 2, cycle=[1, 2, 3, 4, 1, 2],
+                                representation_0=x, hi_gt=3 * x + 4))
+        dev.loc[dev.unit == 2, 'hi_gt'] = [10., 11.]
+        test = pd.DataFrame(dict(unit=[3, 3], cycle=[1, 2], representation_0=[-10., 20.], hi_gt=[1., 2.]))
+        split = dict(fit_units=[1], val_units=[2], test_units=[3])
+        prediction, metrics, parameters = fit_linear_probes(dev, test, split, include_hi=False, ridge=True)
+        ridge = parameters['representation_ridge']
+        self.assertEqual([row['alpha'] for row in ridge['validation_curve']], [0.001, 0.01, 0.1, 1, 10, 100, 1000])
+        self.assertEqual(ridge['alpha'], 10)
+        oracle = make_pipeline(StandardScaler(), Ridge(alpha=10, solver='svd')).fit(x[:4, None], dev.hi_gt[:4])
+        all_x = prediction[['representation_0']].values
+        np.testing.assert_allclose(prediction.predicted_hi_representation_ridge, oracle.predict(all_x))
+        np.testing.assert_allclose(ridge['scaler_mean'], [0.])
+        self.assertEqual(metrics['representation_ridge']['test']['n_samples'], 2)
+        _, _, changed = fit_linear_probes(dev, test.assign(hi_gt=[-1000., 1000.]), split,
+                                         include_hi=False, ridge=True)
+        self.assertEqual(changed, parameters)
+        _, _, tied = fit_linear_probes(dev.assign(hi_gt=1.), test, split, include_hi=False, ridge=True)
+        self.assertEqual(tied['representation_ridge']['alpha'], 1000)
+        old, _, old_parameters = fit_linear_probes(dev, test, split, include_hi=False)
+        np.testing.assert_array_equal(old.predicted_hi_representation, prediction.predicted_hi_representation)
+        self.assertEqual(old_parameters['representation'], parameters['representation'])
 
     def test_feature_adapters_means_freezing_and_no_sampling(self):
         torch.manual_seed(17)

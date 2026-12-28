@@ -16,6 +16,22 @@ from torch.utils.data import Dataset, Sampler
 from utils.preprocess import prepare_data
 
 
+def resample_flights(x: torch.Tensor, mask: torch.Tensor, length: int) -> torch.Tensor:
+    """Interpolate the ordered valid samples onto a normalized flight-time grid."""
+    counts = mask.sum(dim=1)
+    if (counts == 0).any():
+        raise ValueError('resampling requires at least one valid sample per flight')
+    indices = torch.arange(x.shape[1], device=x.device).expand_as(mask)
+    valid = indices.masked_fill(~mask, x.shape[1]).sort(dim=1).values
+    position = (counts[:, None] - 1) * torch.linspace(0, 1, length, device=x.device)
+    left = position.long()
+    right = torch.minimum(left + 1, counts[:, None] - 1)
+    batch = torch.arange(len(x), device=x.device)[:, None]
+    a = x[batch, valid.gather(1, left)]
+    b = x[batch, valid.gather(1, right)]
+    return torch.lerp(a, b, (position - left).unsqueeze(-1)).transpose(1, 2).contiguous()
+
+
 class NCMAPSSDataset(Dataset):
     """PyTorch dataset for processed N-CMAPSS cycle samples."""
 
