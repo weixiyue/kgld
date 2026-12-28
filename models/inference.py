@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from torch import Tensor, nn
 
+from models.frame_projections import FrameProjections
 from models.kgld import KGLD
 from models.ocald import OCALD, to_valid_prefix
 from models.proposal_cnn import ProposalCNN
@@ -25,6 +26,8 @@ def extract_representation(model: nn.Module, x: Tensor, mask: Tensor, w: Tensor,
                            device: str = 'cpu') -> Tensor:
     """Return a [batch, features] matrix for the frozen linear probe."""
     x, mask = x.to(device), mask.to(device)
+    if isinstance(model, FrameProjections):
+        return model.representation(x, mask)
     if isinstance(model, OCALD):
         x, _, mask = to_valid_prefix(x, w.to(device), mask)
         return model.encode(x, mask)[0]  # mu_I only

@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 from torch import nn
 
+from models.frame_projections import FrameProjections
 from models.kgld import KGLD
 from models.ocald import OCALD
 from models.proposal_cnn import ProposalCNN
@@ -27,6 +28,8 @@ def build_model(raw_config: dict[str, Any], model_config: dict[str, Any]) -> nn.
         Model with its own forward interface.
     """
     model_type = get_model_type(raw_config)
+    if model_type == 'frame_projections':
+        return FrameProjections(model_config)
     if model_type == 'ocald':
         return OCALD(model_config)
     if model_type == 'proposal_cnn':
@@ -60,6 +63,8 @@ def get_method_name(config: dict) -> str:
         pipeline = config['training']['pipeline']
         decoder_w = config['model'].get('decoder_use_w', False)
         return f'OCALD ({pipeline}, decoder W={decoder_w})'
+    if model_type == 'frame_projections':
+        return 'Frame Projections'
     if model_type == 'proposal_cnn':
         return 'Proposal-C'
     if model_type == 'residual':

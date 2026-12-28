@@ -291,6 +291,31 @@ val=[6,9]，test=[10,11,12,13,14,15]，分别516/147/438个cycle；该集合不�
 `src/model/hcde.py` 返回 d_all，`src/train/train.py::MappingTrainer.compute_loss` 将其记录为latent。
 本项目只借鉴冻结表征→训练设备拟合→测试评价，改用DS03参考HI，不迁入H-CDE模型、DS01目标或其数据协议。
 
+## Frame Projections
+
+NeurIPS 2025 完整三视图 IsoAlign 的 DS03 适配。模型对同一 flight 的 time、
+Fourier 和 Gabor 视图做跨域实例对比，再冻结编码器训练两个映射器。
+输入使用公共缓存的 14 通道 X，按 mask 提取有效步后线性重采样到 128 点。
+保留缓存的 tail 截断，不切子窗。重载时仅运行 time 编码器和两个映射器，
+按 mapped Fourier、time、mapped Gabor 的顺序拼成每 flight 一条 384 维特征。
+
+独立配置固定 seed 42、50 轮预训练和 25 轮映射训练。两阶段仅使用 train 设备，
+各取末轮权重。以下第二条命令在独立进程严格重载权重，按同一 train 设备拟合
+StandardScaler 和 OLS，输出表示的 test R²、MAE、RMSE 及回归秩。
+
+```bash
+python -m experiments.baselines.train_frame_projections --config config/baselines/frame_projections.yaml \
+  --run-dir runs/training/frame_projections/v1_seed42 --device cuda --threads 2
+python -m experiments.probe.evaluate_linear_probe \
+  --config runs/training/frame_projections/v1_seed42/config.yaml \
+  --checkpoint runs/training/frame_projections/v1_seed42/best.pt \
+  --output-dir runs/probe/frame_projections/v1 --device cuda --threads 2
+```
+
+两个输出目录均需尚不存在。合成数据短测可使用临时配置、`--device cpu --smoke`，
+每阶段只进行一次更新。Frame Projections 仅用于冻结表征比较。上游实现、适配差异和
+正式运行结果见 [Phase 1 交付记录](docs/PROJECT_STATUS.md#交付记录)。
+
 ## W-summary 配对消融
 
 `experiments.ablation.run_w_summary_ablation` 检验解码器接收 W-summary 对 HI 的影响。

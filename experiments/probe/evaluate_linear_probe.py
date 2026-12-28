@@ -31,8 +31,9 @@ def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: 
     config, flat, checkpoint, checkpoint_file, device = read_evaluation_checkpoint(
         config_path, checkpoint_path, device)
     model_type = get_model_type(config)
-    if model_type not in ('kgld', 'ocald', 'proposal_cnn'):
-        raise ValueError('linear probes support KGLD, OCALD and Proposal-C; Residual is excluded')
+    if model_type not in ('kgld', 'ocald', 'proposal_cnn', 'frame_projections'):
+        raise ValueError(f'unsupported linear probe model: {model_type}')
+    include_hi = model_type != 'frame_projections'
     if config['data'].get('input_mode', 'flight') != 'flight':
         raise ValueError('current probe adapters require one complete model input per flight')
     batch_size = batch_size if batch_size is not None else config.get('evaluation', {}).get('batch_size', 64)
@@ -61,19 +62,22 @@ def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: 
         if path is None:
             raise ValueError(f'{name}: labelled linear probes require DS03 reference HI')
         reference, provenance = read_reference(path, dataset.rul)
-        labelled[name] = associate(predict_cycles(model, dataset, device, batch_size), dataset.rul, reference)
+        if include_hi:
+            labelled[name] = associate(predict_cycles(model, dataset, device, batch_size), dataset.rul, reference)
+        else:
+            labelled[name] = reference.assign(split=name)
         representations[name] = extract_representations(model, dataset, device, batch_size)
         reference_metadata[name] = dict(path=str(Path(path).resolve()), key_provenance=provenance,
                                        n_reference=len(reference), n_matched=len(labelled[name]))
-    # This scaler belongs to the established HI protocol, not to the probe.
-    # It deliberately fits ALL dev scores without labels, including val devices.
-    dev_hi, test_hi, hi_scaling = scale_dev_test(labelled['dev'], labelled['test'])
-    dev_features = join_probe_features(representations['dev'], dev_hi)
-    test_features = join_probe_features(representations['test'], test_hi)
-    predictions, metrics, parameters = fit_linear_probes(dev_features, test_features, split)
+    if include_hi:
+        labelled['dev'], labelled['test'], hi_scaling = scale_dev_test(labelled['dev'], labelled['test'])
+    dev_features = join_probe_features(representations['dev'], labelled['dev'], include_hi=include_hi)
+    test_features = join_probe_features(representations['test'], labelled['test'], include_hi=include_hi)
+    predictions, metrics, parameters = fit_linear_probes(dev_features, test_features, split, include_hi=include_hi)
     descriptions = dict(kgld='mu_d, complete posterior mean used by HIHead',
                         ocald='mu_I, complete internal-block posterior mean after valid-prefix adaptation',
-                        proposal_cnn='one-dimensional Proposal-C Z')
+                        proposal_cnn='one-dimensional Proposal-C Z',
+                        frame_projections='concatenated mapped Fourier, time, and mapped Gabor embeddings')
     metadata = dict(
         protocol='frozen-cycle-linear-probe-v1', supervised_representation_evaluation=True,
         target='DS03 reference HI, associated by unit/cycle', model_type=model_type,
@@ -92,7 +96,6 @@ def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: 
         probe='sklearn Pipeline(StandardScaler(), LinearRegression(fit_intercept=True))',
         scaler_and_regression_fit='fit_units ONLY; no val/test labels or features used for fitting',
         prediction_postprocessing='none: no sigmoid, output scaling or clipping',
-        public_hi_protocol=PROTOCOL_VERSION, public_hi_scaling=hi_scaling,
         reference_HI=reference_metadata, processed_data=str(dev.processed_path),
         checkpoint=dict(path=str(checkpoint_file.resolve()), sha256=checkpoint_hash,
                         epoch=checkpoint.get('epoch'), stage=checkpoint.get('stage')),
@@ -103,6 +106,11 @@ def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: 
         original_six_metrics='unchanged; not recomputed or overwritten by this labelled evaluation',
         diagnostics='fit scores are training diagnostics; val scores are held-out diagnostics, not used to select probes',
     )
+    if include_hi:
+        metadata.update(public_hi_protocol=PROTOCOL_VERSION, public_hi_scaling=hi_scaling)
+    else:
+        for key in ('proposal_equivalence_note', 'original_six_metrics'):
+            del metadata[key]
     if hashlib.sha256(checkpoint_file.read_bytes()).hexdigest() != checkpoint_hash:
         raise ValueError('checkpoint changed during probe evaluation')
     output.mkdir(parents=True, exist_ok=False)
@@ -113,9 +121,12 @@ def run(config_path: str, checkpoint_path: str | None, output_dir: str, device: 
     feature_columns = [c for c in predictions if c.startswith('representation_')]
     predictions[['split', 'probe_split', 'unit', 'cycle', *feature_columns]].to_csv(
         output / 'probe_features.csv', index=False)
-    predictions[['split', 'probe_split', 'unit', 'cycle', 'hi_gt', 'score', 'hi',
-                 'predicted_hi_representation', 'predicted_hi_hi']].to_csv(output / 'probe_predictions.csv', index=False)
-    for name in ('representation', 'hi'):
+    columns = ['split', 'probe_split', 'unit', 'cycle', 'hi_gt']
+    if include_hi:
+        columns += ['score', 'hi']
+    predictions[columns + [f'predicted_hi_{name}' for name in parameters]].to_csv(
+        output / 'probe_predictions.csv', index=False)
+    for name in parameters:
         pooled = {key: value for key, value in metrics[name]['test'].items() if key != 'per_unit'}
         print(name, 'test', pooled, 'rank', parameters[name]['rank'],
               'rank_deficient', parameters[name]['rank_deficient'],

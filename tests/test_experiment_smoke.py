@@ -17,6 +17,7 @@ import yaml
 from dataset import NCMAPSSDataset
 from evaluate import predict_cycles, run_evaluation
 from models import build_model
+from utils.linear_probe import extract_representations
 from utils.metrics import evaluate_all
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,6 +132,51 @@ class ExperimentSmoke(unittest.TestCase):
                             run_evaluation(str(bad), str(output / 'best.pt'), str(root / 'invalid'), 'cpu')
                     with self.assertRaises(FileExistsError):
                         run_evaluation(str(output / 'config.yaml'), str(output / 'best.pt'), str(output), 'cpu')
+
+            config = yaml.safe_load((ROOT / 'config/baselines/frame_projections.yaml').read_text())
+            config['data'].update(h5_path=str(raw), downsample_factor=2, processed_dir=str(root / 'processed'),
+                cycle_hi_path=str(root / 'cycle_dev.h5'), test_cycle_hi_path=str(root / 'cycle_test.h5'))
+            config['training']['batch_size'] = 8
+            config['model'].update(resample_length=16, embedding_dim=8, encoder_width=4)
+            source = root / 'frame_projections.yaml'
+            source.write_text(yaml.safe_dump(config))
+            output, probe = root / 'frame_train', root / 'frame_probe'
+            for args in [
+                ['experiments.baselines.train_frame_projections', '--config', str(source),
+                 '--run-dir', str(output), '--smoke'],
+                ['experiments.probe.evaluate_linear_probe', '--config', str(output / 'config.yaml'),
+                 '--checkpoint', str(output / 'best.pt'), '--output-dir', str(probe)],
+            ]:
+                result = subprocess.run([sys.executable, '-m', *args, '--device', 'cpu'],
+                                        cwd=ROOT, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            cp = torch.load(output / 'best.pt', map_location='cpu', weights_only=False)
+            self.assertEqual((cp['epoch'], cp['stage'], cp['seed'], cp['selection']), (2, 'mapper', 42, 'last_epoch'))
+            history = pd.read_csv(output / 'history.csv')
+            self.assertEqual(history.optimizer_steps.tolist(), [1, 1])
+            self.assertEqual(history.stage.tolist(), ['pretrain', 'mapper'])
+            metrics = json.loads((probe / 'probe_metrics.json').read_text())
+            self.assertEqual(set(metrics), {'metadata', 'representation'})
+            predictions = pd.read_csv(probe / 'probe_predictions.csv')
+            self.assertEqual(set(predictions), {'split', 'probe_split', 'unit', 'cycle',
+                                                'hi_gt', 'predicted_hi_representation'})
+            self.assertEqual(predictions.probe_split.value_counts().to_dict(), {'fit': 96, 'val': 48, 'test': 48})
+            features = pd.read_csv(probe / 'probe_features.csv', float_precision='round_trip')
+            columns = [c for c in features if c.startswith('representation_')]
+            self.assertEqual(len(columns), 24)
+            params = json.loads((probe / 'probe_parameters.json').read_text())['representation']
+            np.testing.assert_allclose(params['scaler_mean'], features.loc[features.probe_split == 'fit', columns].mean())
+            model = build_model(config, config['model'])
+            model.load_state_dict(cp['model_state_dict'])
+            for split in ('train', 'test'):
+                dataset = NCMAPSSDataset(str(raw), None, config['data'], split=split, val_fraction=0)
+                reloaded = extract_representations(model, dataset, 'cpu', config['evaluation']['batch_size'])
+                expected = features[features.split == ('dev' if split == 'train' else 'test')]
+                np.testing.assert_array_equal(reloaded[['unit', 'cycle']], expected[['unit', 'cycle']])
+                np.testing.assert_array_equal(reloaded[columns], expected[columns])
+            for name, value in model.state_dict().items():
+                torch.testing.assert_close(value, cp['model_state_dict'][name], rtol=0, atol=0)
+            self.assertTrue(all(not p.requires_grad and p.grad is None for p in model.parameters()))
 
 
 if __name__ == '__main__':

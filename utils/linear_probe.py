@@ -37,7 +37,8 @@ def extract_representations(model: torch.nn.Module, dataset: NCMAPSSDataset,
     values = np.concatenate(vectors).astype(np.float64)
     frame = pd.DataFrame(keys, columns=['unit', 'cycle'])
     validate_keys(frame, 'probe representations')
-    frame[[f'representation_{i}' for i in range(values.shape[1])]] = values
+    features = pd.DataFrame(values, columns=[f'representation_{i}' for i in range(values.shape[1])])
+    frame = pd.concat([frame, features], axis=1)
     return frame.sort_values(['unit', 'cycle']).reset_index(drop=True)
 
 
@@ -95,7 +96,8 @@ def resolve_probe_split(config: dict, checkpoint: dict, dev_units: list[int],
     return dict(**resolved, test_units=sorted(test), provenance=[name for name, _ in candidates])
 
 
-def join_probe_features(representations: pd.DataFrame, labelled_hi: pd.DataFrame) -> pd.DataFrame:
+def join_probe_features(representations: pd.DataFrame, labelled_hi: pd.DataFrame,
+                        *, include_hi: bool = True) -> pd.DataFrame:
     """One-to-one key join, rejecting missing coverage and nonfinite labels/features."""
     validate_keys(representations, 'probe representations')
     validate_keys(labelled_hi, 'labelled public HI')
@@ -104,7 +106,9 @@ def join_probe_features(representations: pd.DataFrame, labelled_hi: pd.DataFrame
     if not frame['_merge'].eq('both').all():
         raise ValueError('representation/reference flight-key coverage mismatch')
     frame = frame.drop(columns='_merge')
-    columns = ['hi_gt', 'hi'] + [c for c in frame if c.startswith('representation_')]
+    columns = ['hi_gt'] + [c for c in frame if c.startswith('representation_')]
+    if include_hi:
+        columns.append('hi')
     if not np.isfinite(frame[columns].to_numpy(dtype=float)).all():
         raise ValueError('linear probe requires finite reference HI and features for every cycle')
     return frame.sort_values(['unit', 'cycle']).reset_index(drop=True)
@@ -123,7 +127,8 @@ def regression_metrics(target: np.ndarray, prediction: np.ndarray) -> dict:
                 rmse=float(np.sqrt(np.mean((target - prediction) ** 2))) if len(target) else None)
 
 
-def fit_linear_probes(dev: pd.DataFrame, test: pd.DataFrame, split: dict) -> tuple[pd.DataFrame, dict, dict]:
+def fit_linear_probes(dev: pd.DataFrame, test: pd.DataFrame, split: dict,
+                      *, include_hi: bool = True) -> tuple[pd.DataFrame, dict, dict]:
     """Fit independent scaler+OLS pipelines on fit_units; expose numeric fitted state."""
     features = [c for c in dev if c.startswith('representation_')]
     if not features:
@@ -136,7 +141,10 @@ def fit_linear_probes(dev: pd.DataFrame, test: pd.DataFrame, split: dict) -> tup
         raise ValueError('probe table devices do not match the resolved partition')
     fit = frame.probe_split.eq('fit')
     metrics, parameters = {}, {}
-    for name, columns in [('representation', features), ('hi', ['hi'])]:
+    inputs = {'representation': features}
+    if include_hi:
+        inputs['hi'] = ['hi']
+    for name, columns in inputs.items():
         x, y = frame[columns].to_numpy(dtype=float), frame.hi_gt.to_numpy(dtype=float)
         if not np.isfinite(x).all() or not np.isfinite(y).all():
             raise ValueError('probe fitting requires finite features and reference HI')
@@ -158,7 +166,8 @@ def fit_linear_probes(dev: pd.DataFrame, test: pd.DataFrame, split: dict) -> tup
             metrics[name][group]['per_unit'] = {
                 str(unit): regression_metrics(part.hi_gt.to_numpy(), part[f'predicted_hi_{name}'].to_numpy())
                 for unit, part in frame[selected].groupby('unit')}
-    metrics['unprobed_hi'] = {group: regression_metrics(
-        part.hi_gt.to_numpy(), part.hi.to_numpy()) for group in ('fit', 'val', 'test')
-        for part in [frame[frame.probe_split.eq(group)]]}
+    if include_hi:
+        metrics['unprobed_hi'] = {group: regression_metrics(
+            part.hi_gt.to_numpy(), part.hi.to_numpy()) for group in ('fit', 'val', 'test')
+            for part in [frame[frame.probe_split.eq(group)]]}
     return frame, metrics, parameters

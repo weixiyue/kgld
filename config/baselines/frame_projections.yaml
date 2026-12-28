@@ -1,0 +1,33 @@
+model_type: frame_projections
+source:
+  repository: https://github.com/eth-siplab/Learning-with-FrameProjections
+  commit: 4461e916a107e7a64003286e72c866c62c647ba3
+  paper: https://proceedings.neurips.cc/paper_files/paper/2025/hash/b05616c9f202380cd3075ddabb6bf86d-Abstract-Conference.html
+  variant: full three-view IsoAlign, independent DS03 adaptation
+data:
+  h5_path: data/raw/N-CMAPSS_DS03-012.h5
+  input_mode: flight
+  downsample_factor: 10
+  sensor_threshold: 0.001
+  n_fc: 3
+  val_split: 0.2
+model:
+  in_features: 14
+  resample_length: 128
+  gabor_min_scale: 1
+  gabor_max_scale: 128
+  gabor_scales: 48
+  temperature: 0.15
+  encoder_width: 32
+  embedding_dim: 128
+training:
+  seed: 42
+  split_seed: 42
+  learning_rate: 0.001
+  weight_decay: 0.000001
+  batch_size: 32
+  pretrain_epochs: 50
+  mapper_epochs: 25
+  checkpoint_selection: last_epoch
+evaluation:
+  batch_size: 32
