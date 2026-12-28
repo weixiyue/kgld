@@ -1,6 +1,6 @@
 # KGLD 论文修订与实验交接
 
-**2026-12-28 · Phase 1 工程验收通过，Phase 2 已发布。仅执行当前阶段。** 基线代码 [63d530e](https://github.com/weixiyue/kgld/tree/63d530ef6b9cb0f49db01e3174880eda34e024f8)，该版本的[历史重构记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/docs/PROJECT_STATUS.md)可追溯。
+**2026-12-28 · Phase 2 已验收（UIHAE 待补），Phase 3 已发布。仅执行当前阶段。** 基线代码 [63d530e](https://github.com/weixiyue/kgld/tree/63d530ef6b9cb0f49db01e3174880eda34e024f8)，该版本的[历史重构记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/docs/PROJECT_STATUS.md)可追溯。
 
 目标是补足 2025–2026 年对比，分别检验无标签标量 HI 和冻结表征能否恢复健康状态。每阶段一次提交交接，性能高低不作为通过条件。
 
@@ -16,8 +16,8 @@
 | 阶段 | 交付与验收重点 | 状态 |
 | --- | --- | --- |
 | 1 | DS03 论文基线核验 + NeurIPS 2025 Frame Projections 真实训练与线性探测 | 已验收，探测稳定性待复核 |
-| 2 | 同任务 HI 对比。优先 UIHAE，再选 Contrastive HI 或 DTC-VAE。核验原文、代码及监督条件，完成 DS03 训练、统一重评和探测复核 | 当前 |
-| 3 | H-CDE 慢状态与 KGLD 交叉探测，视原文可得性加入 DCD-VAE。比较相同健康水平下的额外工况信息 | 待发布 |
+| 2 | 同任务 HI 对比。优先 UIHAE，再选 Contrastive HI 或 DTC-VAE。核验原文、代码及监督条件，完成 DS03 训练、统一重评和探测复核 | 已验收，UIHAE 待补 |
+| 3 | H-CDE 慢状态与 KGLD 交叉探测，视原文可得性加入 DCD-VAE。比较相同健康水平下的额外工况信息 | 当前 |
 | 4 | 固定 FiLM 比较双分支先验的四种组合，补工况不变对照、逐设备误差与关键模型多种子实验 | 待发布 |
 | 5 | 核验电池代码来源、容量标定和 ID/OOD 划分后迁移核心方法。按证据决定 DS03 留一工况实验，汇总论文表图及限制 | 待发布 |
 
@@ -32,32 +32,33 @@
 - Frame Projections 只按 DS03 适配版报告。OLS 384 维、秩 142，test R² = −27.662947。复算 U10 与 U13 合计占测试平方误差 99.78%。两条异常预测及贡献来自服务器报告。保留完整 OLS，暂不据此判断表征优劣。
 - 修稿时明确式 (12) 包含 8 维 W 摘要，区分分数仅依赖 X 与当前完整 forward 的实际调用。论文运行 200 轮选第 198 轮，初始化 seed 未知。X 采用各机全轨迹统计，只支持离线结果。另需核对 Table II 的 Prog 与代码 FC 分母差异，见下。
 
-## Phase 2 执行范围
+## Phase 2 验收结论
 
-**一个批次完成 A–C，再交接一次。** 主目标为补入近期原生无监督 HI 方法。先确认来源，随后直接实现、实测和提交。不要重新训练 KGLD、旧基线或 Frame Projections，不改 Phase 1 产物、默认清单或历史指标实现。
+[提交与原任务](https://github.com/weixiyue/kgld/blob/cb6745f0ed1108176eebe0ba88ef9a80d7c70fd4/docs/PROJECT_STATUS.md) · [逐机证据](PHASE2_TEST_AGGREGATES.csv)
 
-### A. 同任务 HI 复现
+已交付部分通过。检查训练配对、健康参考、Ridge 拟合与选择路径，11 个 Python 文件通过语法解析。复算 66 行汇总，五个模型的六项指标、两种 FC 和六组探测指标与下方记录一致。服务器训练、单测及逐 flight 数据未在评审端重跑。
 
-1. 优先查 [UIHAE，Measurement 2026](https://doi.org/10.1016/j.measurement.2026.120571) 和 [Contrastive HI，IEEE TR 2025](https://arxiv.org/abs/2208.13288)。核实能合法取得的全文、作者代码或本地论文，列出版本与方法章节、公式或函数。每个可核实的方法完成一次正式训练，最多两个，目标至少一个近期 HI。UIHAE 只做 HI 模块。若第一篇信息不全，直接继续第二篇。两篇都无法核实时才用 [DTC-VAE](https://doi.org/10.1109/TMECH.2021.3098737) 做经典对照，近期对比保持未完成。缺来源继续 B、C，不用摘要猜结构，不提交论文原件。
-2. 明确各方法的监督边界、输入、时间代理、健康参考集、损失、评分方向和原生标量提取规则。DS03 适配项与原文分开记录。只能用训练集构建特征学习目标或参考库，不用数值 HI/RUL、未来寿命或测试结果定方向、选模及调参。原方法若依赖额外标签或仅输出向量，单列说明，不伪造 HI。运行前固定 seed 42、训练预算和选模准则，按现有 DS03 离线协议及 516/147/438 划分运行。不扫参。
-3. 按 [新增基线](ADDING_BASELINE.md) 接入，复用 dataset、模型构建、checkpoint、推理及 evaluate.py。每种方法仅按实际需要增加模型、独立 YAML 和训练入口。沿用现有模块和测试，不另建框架。记录 mask、变长处理与每个 (unit, cycle) 唯一输出。统一高分健康，dev 拟合一次全局 Min–Max，test 只变换，不裁剪、不平滑。先合成短测和重载，再用可用 GPU 正式训练。
-4. 用独立修订清单或 runs 下的临时清单将四个原始论文来源与已完成的新 HI 合并，排除 test-kgld。通过 experiments.comparison.run_comparison 先 dry-run 再实跑到新目录。核对 summary.json 全部状态、参考键、非有限值、旧结果差异及 dev 缩放参数。保留每个新方法完整运行快照，README 给出训练和重评命令。
+- Contrastive HI 为跨设备按 cycle 配对的 DS03 独立适配，训练目标下降但各机 MAE 均高（0.285–0.492）。不能据此认定原方法普遍失效。UIHAE 缺全文细节，保留待补，不占已复现名额。
+- Frame Projections 映射特征近常数列导致标准化后极端外推，Ridge 仍未解决，保留失败记录。暂不以此支撑方法普遍优越性。原四项中最强 HI 对照仍是 Hybrid AE。
+- 稿件表 II 的 Residual-B 采用代码 FC 0.186494，按式 (18) 应为 0.223927。Contrastive HI 对应 0.211771 / 0.283936。修稿时统一定义和表头，保留两套数值追溯。
 
-### B. 统一探测稳健性复核
+## Phase 3 执行范围
 
-- 复用 Phase 1 的三个 checkpoint，对 KGLD mu_d、Proposal-C Z、Frame Projections 同时保留原 OLS，并单列 Ridge 敏感性分析。复用 utils/linear_probe.py 与现有入口，默认行为不变，避免另建平行脚本。特征冻结、float64，只用 516 条 fit 拟合 StandardScaler 和带截距 Ridge，147 条 val 按 RMSE 从 alpha = [0.001, 0.01, 0.1, 1, 10, 100, 1000] 选择，平局取较大值。各模型独立选择，保留 fit 参数，不用 val 重拟合。记录验证曲线及最终选值后再汇总 test。该诊断使用参考标签，不进入无监督 HI 表。
-- 报告三组 OLS/Ridge 的维数、秩、fit/val/test 指标，解释极端值。检查 U10 cycle 9、U13 cycle 54 的键、有效长度、mask、特征范围、标准化后范数和预测值。检查映射特征的近共线性、奇异值和系数范数。不得删除异常点、裁剪预测或按 test 改网格。若旧 checkpoint 不可用，报告缺项。
-- 复核原及新增 HI 的 FC。对每台测试机按 cycle 排序，令 d = 首值 − 末值。代码 utils/metrics.py 用 mean(d)，稿件式 (18) 用 mean(abs(d))，分子均取末值总体标准差。报告每台 d、两种分母和结果，非正分母标注无效风险。仅做离线核对，不静默改公式、名称或旧结果。
+**一批交付，主目标为 H-CDE 与 KGLD 的退化表征比较。** 只在当前阶段内工作，完成后推送并停止。
 
-### C. 可验收交付
+1. 依据 [H-CDE 原文](https://arxiv.org/abs/2509.00639) 及上方固定源码，核对慢状态更新、快过程、控制量、时间网格、历史长度、损失、插值和求解器。记录从 DS01 短程迁至 DS03 的每项差异。保留实际快慢动态与观测预测目标，不用普通 RNN 代替。核实依赖及许可，最小接入已有模型、训练和仅表征探测路径。若有访问障碍，继续下列独立实验。
+2. 按原 DS03 离线协议，训练仅用 516 条 train，固定 seed 42 和训练预算，用预定末轮或无标签 val 损失选模。先做合成短测，再正式 GPU 训练一次。按设备顺序组织历史，每台独立重置，预测当前表征仅使用截至该 flight 的有效数据，未来目标仅可用于训练损失。保留首周期和每个唯一键，记录冷启动、输入工况和历史可见范围。仅将慢状态加入探测表，不虚构标量 HI。DCD-VAE 仅在可核实原文且不拖延主实验时追加，UIHAE 有可靠来源再补。
+3. 复用 Phase 2 的 fit-only StandardScaler、OLS 及同网格 val 选 Ridge，按相同 test 键报告 H-CDE 慢状态、KGLD mu_d、Proposal-C Z 的维数、秩、R²、MAE、RMSE 和逐设备误差。复用历史权重，不重训旧模型。另用同一探测流程评估 Contrastive HI 的 OC-SVM 前 10 维向量，区分表征与读出问题。
+4. 交叉探测 KGLD mu_d / mu_c 和可取得的 H-CDE 慢 / 快状态。预测参考 HI 和各 flight 的有效步连续工况均值（高度、Mach、TRA、T2），注明尺度及各分支直接可见的工况。按目标报告 test R²，并用同一 OLS 比较 HI→工况与 [HI,表征]→工况的增量 R²。参考 HI 仅用于事后诊断，不能据此声称统计独立。记录每类设备数及小样本限制。
+5. 重点测试设备重置、后续 flight 扰动不影响早期状态、mask、求解与梯度有限、重载一致、fit/val/test 隔离。运行完整 unittest，README 写命令。交付记录包含起始 SHA、上游版本、适配、命令、种子、预算、checkpoint 哈希、耗时、测试、结果与限制。提交一份小型 docs/PHASE3_TEST_AGGREGATES.csv，沿用前阶段逐设备充分统计，标明表征、探测器、目标和 alpha，足以复算指标。保留服务器权重和完整预测，不提交大型产物。不改既有指标或历史结果。未完成部分说明阻塞，一次交接。
 
-- 测试包括关键损失/评分与独立公式对照、有限梯度、mask、重载等价、无标签训练、仅 fit 拟合及改变 test 标签不影响 alpha。运行 `python -m unittest discover -s tests -v`，记录通过、失败、跳过和环境。每个已完成的新模型须有真实 DS03 训练及重评证据。
-- 在本页新增 Phase 2 交付记录，保留 Phase 1 结果。写清起始 SHA、来源、差异、指令、耗时、运行相对路径、seed、epoch、SHA-256、指标表、诊断和限制。提交一份小型 docs/PHASE2_TEST_AGGREGATES.csv，沿用第一阶段列，区分 scaled_hi、OLS、Ridge，补 alpha、每机首末 HI 等适用字段。保留足够精度复算各方法结果。不提交 runs 或绝对路径。
-- 仅在当前范围完成后标为待验收。来源或真实实验不足则标部分完成并说明缺什么。提交并推送后停止，报告 SHA，不启动 Phase 3。
+## Phase 3 交付记录
+
+待执行。
 
 ## Phase 2 交付记录
 
-**Phase 2 · 部分完成，交付验收。** 起始提交 `8236b99bbfac25527f6d368cded0dab27315cbc4`。完成一项近期原生 HI 方法的 DS03 GPU 训练、五项 HI 统一重评和三组冻结表征复核。UIHAE 的方法来源仍不足。逐机复算数据见 [PHASE2_TEST_AGGREGATES.csv](PHASE2_TEST_AGGREGATES.csv)。
+**Phase 2 · 已交付部分通过，UIHAE 待补。** 起始提交 `8236b99bbfac25527f6d368cded0dab27315cbc4`。完成一项近期原生 HI 方法的 DS03 GPU 训练、五项 HI 统一重评和三组冻结表征复核。UIHAE 的方法来源仍不足。逐机复算数据见 [PHASE2_TEST_AGGREGATES.csv](PHASE2_TEST_AGGREGATES.csv)。
 
 ### A. 来源、适配与正式运行
 
