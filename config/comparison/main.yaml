@@ -1,4 +1,4 @@
-experiment_name: main_comparison_v1
+experiment_name: main_comparison_v2
 runs:
   - name: KGLD
     path: runs/kgld
@@ -8,4 +8,6 @@ runs:
     path: runs/residual_a_short_window
   - name: Residual-B
     path: runs/residual_b_short_window
-output_dir: runs/comparison/main_v1
+  - name: test-kgld
+    path: runs/test_kgld
+output_dir: runs/comparison/main_v2

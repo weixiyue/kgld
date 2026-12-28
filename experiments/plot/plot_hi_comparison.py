@@ -25,6 +25,7 @@ STYLES = [
     ("Hybrid AE", method_color("Proposal-C"), "proposal_c"),
     ("Residual-AE", method_color("Residual-A"), "residual_a"),
     ("Residual-Regression", method_color("Residual-B"), "residual_b"),
+    ("test-kgld", method_color("test-kgld"), "test_kgld")
 ]
 
 

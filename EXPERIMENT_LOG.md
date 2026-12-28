@@ -544,3 +544,8 @@
 - Epochs completed: 200
 - Checkpoint: runs/kgld_tuning/best.pt
 - Unified all-dev/test evaluation: runs/kgld_tuning
+
+## 2026-12-24 15:25:34 | training-run | config/baselines/test_kgld.yaml
+- Epochs completed: 100
+- Checkpoint: runs/test_kgld/best.pt
+- Unified all-dev/test evaluation: runs/test_kgld
