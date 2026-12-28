@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterator
 import copy
 import csv
 import json
@@ -13,7 +12,7 @@ import torch
 import yaml
 from torch.utils.data import DataLoader
 
-from dataset import NCMAPSSDataset, UnitStratifiedSampler
+from dataset import NCMAPSSDataset, RecordedSampler
 from evaluate import run_evaluation, _resolve_main_h5_path
 from models.kgld import KGLD
 from train import state_digest, train_model
@@ -29,23 +28,6 @@ def seed_training(seed: int) -> None:
     torch.use_deterministic_algorithms(True)
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
-
-
-class RecordedSampler(UnitStratifiedSampler):
-    """Keep actual batches in memory for the training history's epoch hash."""
-
-    def __init__(self, dataset: NCMAPSSDataset, config: dict) -> None:
-        super().__init__(
-            dataset, k=config['k_units_per_batch'],
-            m=config['m_cycles_per_unit'], random_seed=42,
-        )
-        self.last_batches: list[list[int]] = []
-
-    def __iter__(self) -> Iterator[list[int]]:
-        self.last_batches = []
-        for batch in super().__iter__():
-            self.last_batches.append(batch)
-            yield batch
 
 
 def run_pair(output: Path, device: str) -> None:

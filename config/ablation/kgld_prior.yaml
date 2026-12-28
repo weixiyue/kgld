@@ -1,0 +1,43 @@
+model_type: kgld
+data:
+  h5_path: data/raw/N-CMAPSS_DS03-012.h5
+  downsample_factor: 10
+  sensor_threshold: 0.001
+  n_fc: 3
+  val_split: 0.2
+  cycle_hi_path: data/raw/N-CMAPSS_DS03_cycle_dev.h5
+model:
+  c_hidden: 64
+  n_backbone_layers: 6
+  n_decoder_layers: 4
+  d_zd: 2
+  d_zc: 8
+  u_dim: 11
+  decoder_use_W_summary: true
+  in_features: 14
+  w_summary_dim: 8
+training:
+  k_units_per_batch: 7
+  m_cycles_per_unit: 12
+  optimizer: adamw
+  lr: 0.0003
+  weight_decay: 0.0001
+  total_epochs: 200
+  gradient_clip_norm: 1.0
+  use_early_stopping: true
+  early_stopping_patience: 100
+  warmup_end_epoch: 10
+  transition_end_epoch: 25
+loss_weights:
+  beta_d: 0.1
+  beta_c: 0.25
+  lambda_hsic: 1
+  lambda_mono: 10.0
+  lambda_spearman: 0.5
+  ranking_margin: 0.01
+  ranking_delta_t: 3
+  spearman_tau: 0.1
+postprocess:
+  ewma_alpha: 0.3
+logging:
+  log_every_n_epochs: 1

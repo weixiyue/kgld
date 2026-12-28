@@ -163,12 +163,14 @@ def train_epoch(
     model.train()
     loss_sums: dict[str, float] = {}
     n_batches = 0
+    use_invariance = bool(config.get("lambda_hsic_u", 0))
     for batch in loader:
         x, mask, u, W_seq, unit_id, cycle_id, _ = (tensor.to(device) for tensor in batch)
         optimizer.zero_grad(set_to_none=True)
         out = model(x, mask, u, W_seq)
+        loss_args = {'u': u} if use_invariance else {}
         total_loss, losses = compute_total_loss(
-            out, x, mask, cycle_id, unit_id, epoch, config,
+            out, x, mask, cycle_id, unit_id, epoch, config, **loss_args,
         )
         if not torch.isfinite(total_loss) or any(
             not torch.isfinite(torch.as_tensor(value)).all() for value in losses.values()

@@ -10,8 +10,10 @@ from pathlib import Path
 import torch
 import yaml
 
-from dataset import NCMAPSSDataset
+from dataset import NCMAPSSDataset, RecordedSampler
+from torch.utils.data import DataLoader
 import evaluate as evaluation
+from models import build_model
 from models.vae import build_knowledge_ablation
 import train as training
 from utils.ablation import (ABLATION_METRICS as METRICS, ablation_loaders, prepare_variant_data,
@@ -24,6 +26,8 @@ VARIANTS = {
     'no_film': 'w/o FiLM',
     'no_prior_no_film': 'w/o conditional prior and FiLM',
 }
+PRIOR_CONFIG = BASE_CONFIG.with_name('ablation') / 'kgld_prior.yaml'
+PRIOR_VARIANTS = ('full', 'fixed_d', 'fixed_c', 'fixed_both', 'invariant_d')
 CHECKPOINT_TYPE = 'kgld_knowledge_ablation'
 
 
@@ -171,14 +175,58 @@ def run(output: Path, seed: int, device: str, dry_run: bool = False) -> None:
     write_comparison(output, results)
 
 
+def run_prior(output: Path, seed: int, device: str, dry_run: bool = False,
+              variants: tuple[str, ...] = PRIOR_VARIANTS) -> None:
+    """Run paired prior-output ablations with the paper snapshot budget."""
+    output = output.resolve()
+    baseline, source = read_baseline(PRIOR_CONFIG, output)
+    if dry_run:
+        print(f'{PRIOR_CONFIG}: seed {seed}, {baseline["training"]["total_epochs"]} epochs, {variants}')
+        return
+    data = baseline['data']
+    paths = resolve_training_paths(data)
+    train = NCMAPSSDataset(*paths, data, split='train', val_fraction=data['val_split'])
+    val = NCMAPSSDataset(*paths, data, split='val', val_fraction=data['val_split'])
+    if (len(train), len(val)) != (516, 147):
+        raise ValueError('prior ablation requires the original DS03 train/validation split')
+    output.mkdir(parents=True, exist_ok=False)
+    for variant in variants:
+        config = copy.deepcopy(baseline)
+        config['experiment'] = dict(seed=seed)
+        config['model']['prior_variant'] = variant
+        if variant == 'invariant_d':
+            config['loss_weights']['lambda_hsic_u'] = 1
+        config['run_metadata'] = dict(seed=seed, variant=variant, split_seed=42, sampler_seed=42,
+                                      source_config=str(PRIOR_CONFIG))
+        prepare_variant_data(config, data, source, train, val)
+        settings = config['training']
+        sampler = RecordedSampler(train, settings)
+        train_loader = DataLoader(train, batch_sampler=sampler)
+        val_loader = DataLoader(val, batch_size=sampler.k * sampler.m)
+        seed_model(seed)
+        model = build_model(config, config['model'])
+        training.train_model(model, train_loader, val_loader, config, device,
+                             run_dir=output / variant, audit=True)
+        del model
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir', type=Path, required=True)
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--device', choices=['cpu', 'cuda'], default='cpu')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--prior', action='store_true', help='run the paper-budget paired prior ablation')
+    parser.add_argument('--prior-variants', nargs='+', choices=PRIOR_VARIANTS)
     args = parser.parse_args()
-    run(args.output_dir, args.seed, args.device, args.dry_run)
+    if args.prior:
+        torch.set_num_threads(2)
+        run_prior(args.output_dir, args.seed, args.device, args.dry_run,
+                  tuple(args.prior_variants) if args.prior_variants else PRIOR_VARIANTS)
+    else:
+        if args.prior_variants:
+            parser.error('--prior-variants requires --prior')
+        run(args.output_dir, args.seed, args.device, args.dry_run)
 
 
 if __name__ == '__main__':

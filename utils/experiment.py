@@ -85,6 +85,9 @@ def start_run(config_path: str, run_dir: str | None, model_type: str,
                            val_fraction=data['val_split'], random_seed=training['split_seed'])
     val = dataset_class(data['h5_path'], None, data, split='val',
                          val_fraction=data['val_split'], random_seed=training['split_seed'])
+    if data.get('window_normalization') == 'fit_minmax':
+        if sorted({unit for unit, _ in train.flight_keys}) != data['window_minmax_fit_units']:
+            raise ValueError('short-window Min–Max fit units differ from actual training units')
     config['model']['in_features'] = int(train[0][0].shape[-1])
     config['run_metadata'] = dict(
         source_config=str(Path(config_path).resolve()), seed=training['seed'],

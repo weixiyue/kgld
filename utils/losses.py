@@ -15,6 +15,7 @@ def compute_total_loss(
     unit_id: torch.LongTensor,
     epoch: int,
     config: dict,
+    u: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, dict]:
     """Compute staged total loss with KL annealing.
 
@@ -26,6 +27,7 @@ def compute_total_loss(
         unit_id: Unit indices with shape ``(B,)``.
         epoch: Current zero-indexed epoch.
         config: Flat loss schedule and weight config.
+        u: Normalized operating descriptors for the optional invariance loss.
 
     Returns:
         Tuple of scalar tensor total loss and logging dictionary.
@@ -101,6 +103,15 @@ def compute_total_loss(
         "spearman": spearman.item(),
         "total": total,
     }
+    invariance_weight = float(config.get("lambda_hsic_u", 0))
+    if invariance_weight:
+        hsic_u = recon.new_zeros(())
+        if epoch >= int(warmup_end_epoch):
+            if u is None:
+                raise ValueError("HSIC invariance requires normalized descriptors u")
+            hsic_u = hsic_loss(out["mu_d"], u)
+            total = total + invariance_weight * hsic_u
+        loss_dict.update(hsic_u=hsic_u.item(), total=total)
     return total, loss_dict
 
 

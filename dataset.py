@@ -256,6 +256,23 @@ class UnitStratifiedSampler(Sampler[list[int]]):
         return len(self.unit_ids) // self.k
 
 
+class RecordedSampler(UnitStratifiedSampler):
+    """Keep actual batches in memory for the training history's epoch hash."""
+
+    def __init__(self, dataset: NCMAPSSDataset, config: dict) -> None:
+        super().__init__(
+            dataset, k=config['k_units_per_batch'],
+            m=config['m_cycles_per_unit'], random_seed=42,
+        )
+        self.last_batches: list[list[int]] = []
+
+    def __iter__(self) -> Iterator[list[int]]:
+        self.last_batches = []
+        for batch in super().__iter__():
+            self.last_batches.append(batch)
+            yield batch
+
+
 def valid_pair_pools(units: torch.Tensor, cycles: torch.Tensor, min_cycle_gap: int) -> list:
     """OCALD source rule: all eligible ordered flight pairs within each unit."""
     if min_cycle_gap <= 0:

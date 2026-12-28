@@ -59,40 +59,12 @@ def condition_targets(config_path: Path) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True).sort_values(KEYS).reset_index(drop=True)
 
 
-def run(probe_dir: Path, uihae_dir: Path, phase2_dir: Path, output: Path) -> Path:
-    if output.exists():
-        raise FileExistsError(output)
-    labels, reference, _ = read_probe(probe_dir / 'kgld_mu_d')
-    labels = labels[[*KEYS, 'probe_split', 'hi_gt']].sort_values(KEYS).reset_index(drop=True)
-    split = {key: reference['metadata'][key] for key in PARTITION}
-    targets = condition_targets(probe_dir / 'kgld_mu_d' / 'config.yaml')
+def fit_condition_probes(labels: pd.DataFrame, targets: pd.DataFrame, split: dict,
+                         cross_features: dict) -> tuple[pd.DataFrame, dict, dict, list[dict]]:
+    """Fit reference-only, representation-only and combined condition designs."""
     if not targets[KEYS].equals(labels[KEYS]):
         raise ValueError('condition/HI key mismatch')
-    rows, reports, parameters, cross_features = [], {}, {}, {}
-    for model in HEALTH:
-        directory = probe_dir / model
-        frame, metrics, params = read_probe(directory)
-        metadata = metrics['metadata']
-        if ({key: metadata[key] for key in PARTITION} != split
-                or not frame[labels.columns].sort_values(KEYS).reset_index(drop=True).equals(labels)):
-            raise ValueError(f'{model}: different probe partition or reference labels')
-        test = frame[frame.probe_split.eq('test')]
-        for kind in ('representation', 'representation_ridge', 'hi'):
-            if kind not in params:
-                continue
-            stats = sufficient_statistics(test, f'predicted_hi_{kind}', 'hi_gt')
-            rows.extend(dict(method=model, output_type=kind, target='HI',
-                             checkpoint_sha256=metadata['checkpoint']['sha256'],
-                             alpha=params[kind].get('alpha'), **row) for row in stats)
-        if model in CROSS:
-            vectors = pd.read_csv(directory / 'probe_features.csv', float_precision='round_trip')
-            vectors = vectors.sort_values(KEYS).reset_index(drop=True)
-            if not vectors[[*KEYS, 'probe_split']].equals(labels[[*KEYS, 'probe_split']]):
-                raise ValueError(f'{model}: representation keys differ from labels')
-            columns = [col for col in vectors if col.startswith('representation_')]
-            cross_features[model] = (vectors[columns], metadata['checkpoint']['sha256'])
-
-    output.mkdir(parents=True, exist_ok=False)
+    rows, reports, parameters = [], {}, {}
     predictions = labels.copy()
     for target in CONDITIONS:
         design = labels[KEYS].assign(hi_gt=targets[target], representation_hi=labels.hi_gt)
@@ -118,6 +90,47 @@ def run(probe_dir: Path, uihae_dir: Path, phase2_dir: Path, output: Path) -> Pat
                 test = fitted[fitted.probe_split.eq('test')]
                 rows.extend(dict(method=name, output_type=kind, target=target, checkpoint_sha256=digest, alpha=None,
                                  **row) for row in sufficient_statistics(test, 'predicted_hi_representation', 'hi_gt'))
+
+    return predictions, reports, parameters, rows
+
+
+def run(probe_dir: Path, uihae_dir: Path, phase2_dir: Path, output: Path) -> Path:
+    if output.exists():
+        raise FileExistsError(output)
+    labels, reference, _ = read_probe(probe_dir / 'kgld_mu_d')
+    labels = labels[[*KEYS, 'probe_split', 'hi_gt']].sort_values(KEYS).reset_index(drop=True)
+    split = {key: reference['metadata'][key] for key in PARTITION}
+    targets = condition_targets(probe_dir / 'kgld_mu_d' / 'config.yaml')
+    if not targets[KEYS].equals(labels[KEYS]):
+        raise ValueError('condition/HI key mismatch')
+    rows, cross_features = [], {}
+    for model in HEALTH:
+        directory = probe_dir / model
+        frame, metrics, params = read_probe(directory)
+        metadata = metrics['metadata']
+        if ({key: metadata[key] for key in PARTITION} != split
+                or not frame[labels.columns].sort_values(KEYS).reset_index(drop=True).equals(labels)):
+            raise ValueError(f'{model}: different probe partition or reference labels')
+        test = frame[frame.probe_split.eq('test')]
+        for kind in ('representation', 'representation_ridge', 'hi'):
+            if kind not in params:
+                continue
+            stats = sufficient_statistics(test, f'predicted_hi_{kind}', 'hi_gt')
+            rows.extend(dict(method=model, output_type=kind, target='HI',
+                             checkpoint_sha256=metadata['checkpoint']['sha256'],
+                             alpha=params[kind].get('alpha'), **row) for row in stats)
+        if model in CROSS:
+            vectors = pd.read_csv(directory / 'probe_features.csv', float_precision='round_trip')
+            vectors = vectors.sort_values(KEYS).reset_index(drop=True)
+            if not vectors[[*KEYS, 'probe_split']].equals(labels[[*KEYS, 'probe_split']]):
+                raise ValueError(f'{model}: representation keys differ from labels')
+            columns = [col for col in vectors if col.startswith('representation_')]
+            cross_features[model] = (vectors[columns], metadata['checkpoint']['sha256'])
+
+    output.mkdir(parents=True, exist_ok=False)
+    predictions, reports, parameters, condition_rows = fit_condition_probes(
+        labels, targets, split, cross_features)
+    rows.extend(condition_rows)
 
     ui = pd.read_csv(uihae_dir / 'scores.csv', float_precision='round_trip').sort_values(KEYS).reset_index(drop=True)
     ui_metrics = json.loads((uihae_dir / 'metrics.json').read_text())

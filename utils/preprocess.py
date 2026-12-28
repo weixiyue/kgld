@@ -517,16 +517,37 @@ def prepare_data(h5_path: str, config: dict) -> Path:
     return destination
 
 
-def prepare_window_sequences(h5_path: str, config: dict) -> Path:
-    """Cache full normalized flights using EXISTING common statistics, never tail tensors.
+def fit_window_minmax(cycles: dict, keys: list, fit_units: list[int]) -> dict:
+    """Fit raw channel ranges on downsampled flights from the declared fit devices."""
+    if not fit_units or not set(fit_units) < {key[0] for key in keys}:
+        raise ValueError('Min–Max requires a nonempty proper subset of development units')
+    fit_keys = [key for key in keys if key[0] in fit_units]
+    bounds = {}
+    for name in ('X_s', 'W'):
+        low = np.min([cycles[key][name].min(axis=0) for key in fit_keys], axis=0)
+        high = np.max([cycles[key][name].max(axis=0) for key in fit_keys], axis=0)
+        if not np.isfinite([low, high]).all():
+            raise ValueError(f'nonfinite training bounds for {name}')
+        bounds[name] = (low, high)
+    return bounds
 
-    Only sequence storage and window identity are new. The common flight cache,
-    its statistics, old identity and all existing results remain unchanged.
-    """
+
+def prepare_window_sequences(h5_path: str, config: dict) -> Path:
+    """Cache full pre-truncation flights in the selected normalization coordinates."""
     for name in ('window_length', 'stride'):
         value = config[name]
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise ValueError(f'data.{name} must be a positive integer')
+    normalization = config.get('window_normalization', 'common')
+    if normalization not in ('common', 'fit_minmax'):
+        raise ValueError(f'unknown short-window normalization: {normalization}')
+    fit_units = None
+    if normalization == 'fit_minmax':
+        fit_units = config['window_minmax_fit_units']
+        if (not isinstance(fit_units, list) or not fit_units
+                or any(type(unit) is not int for unit in fit_units)
+                or fit_units != sorted(set(fit_units))):
+            raise ValueError('data.window_minmax_fit_units must be sorted unique device IDs')
     base_config = dict(config, input_mode='flight')
     base = prepare_data(h5_path, base_config)
     with h5py.File(base, 'r') as common:
@@ -534,6 +555,9 @@ def prepare_window_sequences(h5_path: str, config: dict) -> Path:
     metadata = dict(version=1, input_mode='short_window', window_length=config['window_length'],
                     stride=config['stride'], rule='within_flight_before_truncation_no_padding',
                     normalization_source=str(base), common_metadata=json.loads(base_metadata))
+    if fit_units is not None:
+        metadata.update(window_normalization=normalization, window_minmax_fit_units=fit_units,
+                        constant_channel_rule='subtract fit minimum and divide by 1')
     encoded = json.dumps(metadata, sort_keys=True)
     identity = hashlib.sha256(encoded.encode()).hexdigest()[:20]
     destination = base.parent / f'{Path(h5_path).stem}_short_window_{identity}.h5'
@@ -549,6 +573,7 @@ def prepare_window_sequences(h5_path: str, config: dict) -> Path:
         with h5py.File(temporary, 'w') as target, h5py.File(base, 'r') as common:
             target.attrs['metadata'] = encoded
             target.attrs['L_max'] = common.attrs['L_max']  # provenance only, never a window limit
+            bounds = None
             for split in ('dev', 'test'):
                 arrays = load_h5(h5_path, split)
                 cycles = group_by_unit_cycle(arrays['A'], arrays['W'], arrays['X_s'],
@@ -570,13 +595,28 @@ def prepare_window_sequences(h5_path: str, config: dict) -> Path:
                 group.create_dataset('offsets', data=offsets)
                 x_store = group.create_dataset('x', shape=(int(offsets[-1]), 14), dtype='f4', compression='lzf')
                 w_store = group.create_dataset('W_seq', shape=(int(offsets[-1]), 4), dtype='f4', compression='lzf')
+                if fit_units is not None and split == 'dev':
+                    bounds = fit_window_minmax(cycles, keys, fit_units)
+                    normalization_stats = target.create_group('window_minmax')
+                    for name, (low, high) in bounds.items():
+                        normalization_stats.create_dataset(f'{name}_min', data=low)
+                        normalization_stats.create_dataset(f'{name}_max', data=high)
                 stats = common[split]['sensor_stats']
                 unit_index = {int(u): i for i, u in enumerate(stats['units'][()])}
                 for i, key in enumerate(keys):
-                    j = unit_index[key[0]]
-                    x, w = normalize_cycle(cycles[key], stats['mean'][j], stats['std'][j],
-                                            stats['valid_mask'][j], common['W_mean_global'][()],
-                                            common['W_std_global'][()])
+                    if bounds is None:
+                        j = unit_index[key[0]]
+                        x, w = normalize_cycle(cycles[key], stats['mean'][j], stats['std'][j],
+                                                stats['valid_mask'][j], common['W_mean_global'][()],
+                                                common['W_std_global'][()])
+                    else:
+                        scaled = []
+                        for name, (low, high) in bounds.items():
+                            scale = np.where(high == low, 1, high - low)
+                            scaled.append((cycles[key][name] - low) / scale)
+                        x, w = scaled
+                        if not np.isfinite(x).all() or not np.isfinite(w).all():
+                            raise ValueError(f'nonfinite Min–Max transform for {key}')
                     x_store[offsets[i]:offsets[i + 1]] = x
                     w_store[offsets[i]:offsets[i + 1]] = w
                 del cycles

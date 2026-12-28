@@ -209,6 +209,11 @@ class PriorNetwork(nn.Module):
         d_zd = int(config.get("d_zd", 2))
         d_zc = int(config.get("d_zc", 8))
 
+        variant = config.get("prior_variant", "full")
+        if variant not in ("full", "fixed_d", "fixed_c", "fixed_both", "invariant_d"):
+            raise ValueError(f"unknown KGLD prior variant: {variant}")
+        self.fixed_d = variant in ("fixed_d", "fixed_both", "invariant_d")
+        self.fixed_c = variant in ("fixed_c", "fixed_both")
         self.u_dim = u_dim
         self.d_zd = d_zd
         self.d_zc = d_zc
@@ -231,8 +236,8 @@ class PriorNetwork(nn.Module):
             raise ValueError("u feature dimension does not match config['u_dim']")
 
         h = self.stem(u)
-        zd_out = self.zd_head(h)
-        zc_out = self.zc_head(h)
+        zd_out = u.new_zeros((len(u), 2 * self.d_zd)) if self.fixed_d else self.zd_head(h)
+        zc_out = u.new_zeros((len(u), 2 * self.d_zc)) if self.fixed_c else self.zc_head(h)
 
         mu_d_prior = zd_out[:, : self.d_zd]
         log_var_d_prior = zd_out[:, self.d_zd :]

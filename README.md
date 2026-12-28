@@ -888,3 +888,67 @@ CUBLAS_WORKSPACE_CONFIG=:4096:8 python -m experiments.ablation.run_w_summary_abl
 ```
 
 [原始迁移验证记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/README.md#验证与文档)仅适用于对应提交。新实验以任务页、运行快照和测试记录为准。
+
+## Phase 4 双分支先验与对照重复
+
+KGLD 使用 [论文预算快照](config/ablation/kgld_prior.yaml)。每个 seed 的五组训练共享初始化、采样顺序和随机起点。审计字段在各自的 `config.yaml` 和 `history.csv`。训练入口使用无标签验证重构损失选模。
+
+```bash
+export CUDA_VISIBLE_DEVICES=0 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2
+for seed in 42 43 44; do
+  python -m experiments.ablation.run_knowledge_ablation --prior --seed "$seed" --device cuda \
+    --output-dir "runs/ablation/prior/revision_v1/seed$seed"
+done
+python -m experiments.baselines.train_uihae --config config/baselines/uihae_fit_minmax.yaml \
+  --device cuda --run-dir runs/training/uihae/phase4_fit_minmax_seed42
+```
+
+重复对照从各自实际快照派生。固定预算组只改训练 seed。H-CDE 的 300 步对照使用原 seed 42，改变轮数。
+
+```bash
+mkdir -p runs/analysis/phase4_inputs
+python - <<'PY'
+from pathlib import Path
+import yaml
+
+out = Path('runs/analysis/phase4_inputs')
+sources = dict(proposal_cnn_c='runs/proposal_cnn_c',
+               uihae='runs/training/uihae/v1_seed42', hcde='runs/training/hcde/v1_seed42')
+for method, source in sources.items():
+    jobs = [('repeat', 43), ('repeat', 44)]
+    if method == 'hcde':
+        jobs.append(('steps300', 42))
+    for variant, seed in jobs:
+        config = yaml.safe_load((Path(source) / 'config.yaml').read_text())
+        config.pop('run_dir')
+        config.pop('run_metadata')
+        config['training']['seed'] = seed
+        if variant == 'steps300':
+            config['training']['epochs'] = 300
+        with (out / f'{method}_{variant}_seed{seed}.yaml').open('x') as file:
+            yaml.safe_dump(config, file, sort_keys=False)
+PY
+for method in proposal_cnn_c uihae hcde; do
+  entry=${method%_c}
+  for seed in 43 44; do
+    python -m "experiments.baselines.train_$entry" --device cuda \
+      --config "runs/analysis/phase4_inputs/${method}_repeat_seed$seed.yaml" \
+      --run-dir "runs/training/$method/phase4_repeat_seed$seed"
+  done
+done
+python -m experiments.baselines.train_hcde --device cuda \
+  --config runs/analysis/phase4_inputs/hcde_steps300_seed42.yaml \
+  --run-dir runs/training/hcde/phase4_steps300_seed42
+```
+
+评估复用公共 HI、冻结 OLS/Ridge 和交叉探测，完整预测留在新目录。可用 `--evaluate kgld_full_42` 单独评估指定运行。汇总时读取同一本地输出目录，要求完整的六台 test 设备及逐 flight 参考键。
+
+```bash
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 python -m experiments.comparison.report_phase4 \
+  --evaluate all --device cpu
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 python -m experiments.comparison.report_phase4 \
+  --aggregate runs/comparison/phase4_v1/test_aggregates.csv
+OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python -m unittest discover -s tests -v
+```
+
+逐机复算字段、输出来源和实验预算见 [Phase 4 交付记录](docs/PROJECT_STATUS.md#phase-4-交付记录)。

@@ -217,7 +217,11 @@ def run_evaluation(
         )
     if window_mode:
         metadata.update(
-            input_preprocessing='short windows with KGLD normalization; not full source-paper protocol',
+            input_preprocessing=(
+                'short windows with raw fit-unit channel Min–Max, no clipping'
+                if flat.get('window_normalization') == 'fit_minmax'
+                else 'short windows with KGLD normalization; not full source-paper protocol'
+            ),
             window_length=dev_dataset.window_length, stride=dev_dataset.stride,
             n_windows=dict(dev=len(dev_dataset), test=len(test_dataset)),
             no_L_max_truncation=True, no_input_padding=True,
