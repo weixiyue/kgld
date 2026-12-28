@@ -1,17 +1,19 @@
 # KGLD
 
-主模型由 OC-iVAE 更名为 KGLD：实现为 `models/kgld.py::KGLD`，主配置为 `config/kgld.yaml`。
-更名不改变模型计算或 state_dict keys；旧 `model_type: oc_ivae` 和未写类型的配置仍可加载。
-历史设计/审计文档、配置快照和实验产物保留原名；仓库目录仍为 oc-ivae-align。
+在 N-CMAPSS 上学习无数值 HI/RUL 标签的健康指数。主模型为 [KGLD](models/kgld.py)，默认配置见 [config/kgld.yaml](config/kgld.yaml)。历史名称 OC-iVAE 的配置和权重仍可读取。
 
-使用 PyTorch 在 N-CMAPSS 上构建无 HI/RUL 标签监督的健康指标，提供 KGLD、cVAE、VAE，
-以及采用 KGLD 数据协议的 OCALD、Proposal-C CNN 和 Residual-A/B 适配版。
-原三模型使用 `train.py`，新模型使用独立实验入口；全部共用 `evaluate.py`。
-项目规范见 [AGENTS.md](AGENTS.md)，当前状态见 [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)。
+**论文修订与 Codex 交接统一使用 [任务计划与验收记录](docs/PROJECT_STATUS.md)。** 先读 [项目规范](AGENTS.md)，再按任务页当前阶段执行。旧实验日志只用于追溯。
+
+| 目的 | 入口 |
+| --- | --- |
+| 理解数据、训练与推理 | [代码走读](docs/CODE_WALKTHROUGH.md) · [训练与评估](#训练与评估) |
+| 接入新模型 | [接入指南](docs/ADDING_BASELINE.md) · [实验管理](docs/EXPERIMENT_GUIDE.md) |
+| 比较无监督 HI | [主实验模型对比](#主实验模型对比) · [数据与评估协议](#数据与评估协议) |
+| 比较冻结表征 | [批量线性探测](#批量线性探测对比) · [验证](#验证与文档) |
 
 ## 环境
 
-本轮验证环境为 Python 3.11.15、PyTorch 2.5.1+cu121，实际检查均使用 CPU。
+历史验证环境为 Python 3.11.15、PyTorch 2.5.1+cu121，实际检查均使用 CPU。
 [requirements.txt](requirements.txt) 固定已验证的运行依赖；Torch 固定发行版本 2.5.1，
 CUDA wheel 的构建需与目标环境匹配。PyTables (`tables`) 用于 pandas 的 cycle-HI HDF 读取。
 
@@ -632,21 +634,7 @@ PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_continuou
 论文主表使用 `experiments.comparison.run_comparison`，只评估清单列出的已有运行，按清单顺序输出。
 需要递归盘点或重评整个目录时，使用下一节的 `experiments.comparison.reevaluate_runs`。
 
-默认清单 [config/comparison/main.yaml](config/comparison/main.yaml) 如下。
-
-```yaml
-experiment_name: main_comparison_v1
-runs:
-  - name: KGLD
-    path: runs/kgld
-  - name: Proposal-C
-    path: runs/proposal_cnn_c
-  - name: Residual-A
-    path: runs/residual_a_short_window
-  - name: Residual-B
-    path: runs/residual_b_short_window
-output_dir: runs/comparison/main_v1
-```
+以 [config/comparison/main.yaml](config/comparison/main.yaml) 为准。现有四个论文来源另加探索项 `test-kgld`。运行目录不等于论文身份，需核对权重与配置快照。
 
 增加已支持的模型时，在 `runs` 中按论文顺序插入一项，填写显示名称 `name` 和
 已有训练目录 `path`。名称和解析后的目录各自不可重复。各运行使用自己的
@@ -657,16 +645,16 @@ output_dir: runs/comparison/main_v1
 `pending` 表示两个文件均存在，`skipped` 会列出缺失文件。
 
 ```bash
-python -m experiments.comparison.run_comparison --config config/comparison/main.yaml --output-dir runs/comparison/main_v2 --dry-run
+python -m experiments.comparison.run_comparison --config config/comparison/main.yaml --output-dir runs/comparison/revision_v1 --dry-run
 ```
 
 正式评估默认使用 CPU。使用 GPU 时执行以下命令。
 
 ```bash
-python -m experiments.comparison.run_comparison --config config/comparison/main.yaml --output-dir runs/comparison/main_v2 --device cuda
+python -m experiments.comparison.run_comparison --config config/comparison/main.yaml --output-dir runs/comparison/revision_v1 --device cuda
 ```
 
-本地已有默认目录 `runs/comparison/main_v1/`，示例显式写入 `main_v2`。目标目录必须尚不存在，且与来源目录互不嵌套。
+示例写入 `revision_v1`，如已存在请换新版本。目标目录必须尚不存在，且与来源目录互不嵌套。
 
 - `manifest.yaml` 保存实际生效的输出目录、方法顺序和来源绝对路径。
 - `evaluations/<运行目录名>/` 保存各自的 `metrics.json`、`scores.csv` 和 dev/test 曲线。同名目录自动加编号。
@@ -793,35 +781,13 @@ KGLD 还记录初始化权重和训练起点 RNG 摘要，便于核对配对实�
 
 ## 验证与文档
 
-旧 tests/ 已在此前清理中删除；本次按迁移验证要求新增永久 unittest 测试：
+运行完整测试。真实数据、历史权重和 GPU 结果需另行核验。
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v
 ```
 
-此前迁移的 8 项测试通过，包含四份配置的 CPU CLI smoke、保存重载、冻结/联合梯度、
-卷积/Flatten/损失及 Adam 独立公式对照、完整 dev 缩放与六指标/CSV 检查。
-smoke 在测试创建的合成数据上自动加 --smoke 执行两个入口；临时配置、数据、权重和输出由 TemporaryDirectory 清理。
-另对照固定 kgld commit：三份 OCALD 的初始化、随机前向、损失、参数梯度及联合配对序列完全一致；
-旧 KGLD checkpoint 的真实 DS03 1101 个周期分数、完整 metrics 和曲线与修改前一致。
-没有 TensorFlow 环境或源 CNN 权重，未做跨框架逐位复现，也未执行完整 50/100 轮训练或 GPU 验证。
-
-W-summary 配对脚本在运行时检查配置、共享初始权重和共同训练 epochs 的 batch/RNG/学习率摘要，
-摘要保存在 history 和配置中。不再提供独立 verify 命令，也不依赖旧 Git revision 或历史 checkpoint。
-2026-10-18 Residual 接入验证：10 项 unittest 通过，包含六份配置的独立 CPU CLI smoke。
-合成数据含每设备24个周期；Residual 每次仅更新7条健康段样本，但 PCA/scaler 使用全部144条 dev，
-test 为48条；验证更新键、输入路径、独立卷积/MAE及梯度、展平、sklearn PCA/方向、保存重载及六指标。
-smoke 命令由 `tests/test_experiment_smoke.py` 使用上述训练命令加 `--device cpu --smoke` 执行；
-旧 KGLD DS03 checkpoint 的1101条 flight 在本次修改前后重评，scores、metrics、两张曲线逐字节一致。
-测试临时数据/配置/权重/曲线自动清理。未运行完整20轮或 TensorFlow/GPU 对照。
-
-2026-10-18 短窗口验证：13 项 unittest 通过，覆盖八份配置 CPU CLI smoke；
-归一化提取前后固定张量完全一致，源 sequence_generator 的2850个合成窗口 X/W/键逐元素一致。
-新增测试核对窗口边界/数量、未截断序列、统计复用、短 flight 报错、PCA/10窗口方向/flight均值顺序、
-推理 batch 变化容差、完整键覆盖、重载和 dev-only 缩放。旧 KGLD、flight A/B 的真实 DS03
-checkpoint 重评：scores、metrics、两张曲线分别与修改前逐字节一致。
-
-历史 DS03 smoke 使用临时输出，已清理。以下按当前模块路径列出对应命令。
+Residual 短窗口真实数据 smoke 示例，使用尚不存在的输出目录。
 
 ```bash
 OPENBLAS_NUM_THREADS=8 python -m experiments.baselines.train_residual --config config/baselines/residual_a_short_window.yaml \
@@ -830,37 +796,11 @@ OPENBLAS_NUM_THREADS=8 python -m experiments.baselines.train_residual --config c
   --run-dir /tmp/residual_window_source/real_b --device cpu --threads 8 --smoke
 ```
 
-A/B 均使用50/stride1，候选健康段为140个 train flight、112402个窗口；各只更新1步/512个窗口。
-PCA 使用完整663个 dev flight的524907个窗口，test为438个flight的403868个窗口；
-公共 scaler 在663条聚合后的 dev 分数上拟合，最终 CSV 为1101条 flight。
-独立重载参数、六指标重算和键覆盖均通过；真实样本固定权重下 batch127/512 的最终分数一致。
-保留正式变长缓存和永久测试，清理本次临时配置、权重、残差矩阵、图及下载参考文件。
-未运行完整20轮、TensorFlow/GPU对照，不将 smoke 或输入组织变化解释为性能改善。
-
-线性探测验证：18项unittest通过，新增5项覆盖完整均值/Z、无随机采样/权重更新、键覆盖、
-仅fit设备拟合、线性回归数值参数恢复、缺失划分/秩亏/未定义R²，以及三个随机权重合成CLI。
-实际DS03三个已有checkpoint还完成独立CPU探测检查（8线程、临时目录，未更新网络）：
-mu_d/μ_I/Z维数分别2/8/1，fit/val/test均为516/147/438；两类probe秩分别2/1、8/1、1/1。
-三模型公共评价修改前后，1101条flight的scores、完整metrics及两张曲线逐字节一致。
-命令为上述三个probe命令，验证时改用 `--device cpu --threads 8` 和独立 `/tmp/linear_probe_checks/` 输出；
-合成及真实检查的临时数据/权重/输出均清理。未运行网络训练或GPU验证，不将带标签的探测分数当无监督主指标。
-
-历史审计报告保留原有记录；新实验不生成额外的历史对照或验证目录。
-
-CUDA 配对实验须在启动 Python 前设置确定性计算环境变量：
+CUDA 配对实验须在启动 Python 前配置确定性计算环境。
 
 ```bash
 CUBLAS_WORKSPACE_CONFIG=:4096:8 python -m experiments.ablation.run_w_summary_ablation \
   --output-dir runs/ablation/w_summary/v2 --device cuda --threads 2
 ```
 
-历史重构报告原路径为 `docs/history/REFACTOR_STEP1.md` 至 `REFACTOR_STEP5.md`，可在 Git 提交 `3cbafb0` 中查阅。
-当前代码说明见 [CODE_WALKTHROUGH.md](docs/CODE_WALKTHROUGH.md)。
-设计、旧审计和评估验证文档保留历史结论。
-CPU 上模型/损失/梯度/采样对照通过；DS03 旧 checkpoint 的 1101 个 flight 重评一致。
-本轮真实数据仅做 Residual 单步 smoke；没有完整预算训练、GPU 验证或真实 DS02 实验，不称为完整实验复现。
-
-2026-10-19 模型更名为 KGLD：文件/类/入口/线性探测及当前文档引用已同步。
-主配置为 config/kgld.yaml，旧配置和state_dict权重不迁移；旧模型类型oc_ivae仅作为名称别名解析。
-原18项测试与新增旧类型加载测试通过；固定输入/随机状态的初始化、keys、前向、三阶段损失和梯度完全一致，
-历史DS03 checkpoint的1101条flight重评分数、完整metrics和曲线逐字节一致。未执行完整训练或GPU验证。
+[原始迁移验证记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/README.md#验证与文档)仅适用于对应提交。新实验以任务页、运行快照和测试记录为准。

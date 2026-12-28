@@ -69,13 +69,13 @@ python evaluate.py --config runs/kgld/config.yaml --checkpoint runs/kgld/best.pt
   path: runs/training/kgld/v1
 ```
 
-名称和来源都要唯一。清单相对路径从项目根目录解析。当前清单仍引用原有四组训练结果，已有 `main_v1` 时使用新版本。先核对 dry-run 列表，再正式执行。
+名称和来源都要唯一。清单相对路径从项目根目录解析。清单含论文四组来源及探索项 `test-kgld`，用途见[任务计划](PROJECT_STATUS.md)。已有输出目录时使用新版本。先核对 dry-run 列表，再正式执行。
 
 ```bash
 python -m experiments.comparison.run_comparison --config config/comparison/main.yaml \
-  --output-dir runs/comparison/main_v2 --dry-run
+  --output-dir runs/comparison/revision_v1 --dry-run
 python -m experiments.comparison.run_comparison --config config/comparison/main.yaml \
-  --output-dir runs/comparison/main_v2 --device cpu
+  --output-dir runs/comparison/revision_v1 --device cpu
 ```
 
 从 `main_results.csv` 的方法和运行名称查找 `manifest.yaml`、`summary.json` 中的来源和实际评估子目录。确认无失败或跳过。检查该目录的 `metrics.json` 中 `metadata.checkpoint` 的路径、epoch、SHA256 及 `metadata.protocol_version`，对照源目录快照、训练历史和 `best.pt`。例如用 `sha256sum runs/kgld/best.pt` 比较文件摘要。同名目录可能带编号，以摘要记录为准。递归盘点可用 `experiments.comparison.reevaluate_runs`，正式论文表使用显式清单。
