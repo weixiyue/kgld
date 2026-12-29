@@ -1,6 +1,6 @@
 # KGLD 论文修订与实验交接
 
-**2026-12-29 · Phase 5 工程验收通过，Phase 6 已交付待验收。** 基线代码 [63d530e](https://github.com/weixiyue/kgld/tree/63d530ef6b9cb0f49db01e3174880eda34e024f8)，该版本的[历史重构记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/docs/PROJECT_STATUS.md)可追溯。
+**2026-12-29 · Phase 6 工程验收通过，Phase 7 待执行。** 基线代码 [63d530e](https://github.com/weixiyue/kgld/tree/63d530ef6b9cb0f49db01e3174880eda34e024f8)，该版本的[历史重构记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/docs/PROJECT_STATUS.md)可追溯。
 
 **本仓库仅开展 N-CMAPSS 数据集的开发、实验与验收。** 电池研究由独立仓库管理，不在此处检索、迁移或验收。
 
@@ -22,7 +22,8 @@
 | 3 | H-CDE、UIHAE 及 KGLD 交叉探测。比较相同健康水平下的额外工况信息 | 已验收 |
 | 4 | 固定 FiLM 比较双分支先验的四种组合，补工况不变对照、逐设备误差与关键模型多种子实验 | 已验收 |
 | 5 | DS03 稳定性与公平对照，汇总论文表图及限制 | 已验收 |
-| 6 | DS03 同预算 FiLM 消融、五种子诊断及修稿证据 | 已交付，待验收 |
+| 6 | DS03 同预算 FiLM 消融、五种子诊断及修稿证据 | 已验收 |
+| 7 | DS03 同预算损失消融与 Table IV 修订 | 待执行 |
 
 后续候选与依据：[UIHAE](https://doi.org/10.1016/j.measurement.2026.120571)、[Contrastive HI](https://doi.org/10.1109/TR.2024.3397394)、[H-CDE 源码](https://github.com/EPFL-IMOS/hcde/tree/b5cfa1e069bd824ad65fc0ad427dd0e828ebf936)、[DCD-VAE](https://doi.org/10.1016/j.ress.2024.110653)。H-CDE 原文采用 DS01 短航程，迁移 DS03 须报告改动。UIHAE 仅比较 HI 模块。
 
@@ -72,26 +73,26 @@
 - Full 五种子 MAE 0.097565，Hybrid AE 0.114970，均值相对下降约 15.1%，3/5 种子占优。逐机先跨种子平均，Full 减 Hybrid AE 的 MAE 差在 U10–15 依次为 +0.05491、+0.02755、−0.07617、+0.04110、−0.09537、−0.02544。三台长航程均较差，按类别仅能描述当前样本，禁止据此选择训练参数或外推未见工况。不得把单次 50% 写成重复实验结论。
 - 44 和 45 均出现高趋势、高误差。44 的标签辅助标量与二维 OLS MAE 分别 0.09539 和 0.09537，说明用真实标签作线性校准能缓解部分偏差，未能解释余下误差的训练成因。45 的机制仍需单独核对。历史 Table III 训练预算、调度和初始化混杂，禁止沿用旧差值归因。配对结果未显示双先验对原生精度必需。UIHAE 两种输入处理均保留，fit_minmax 不与公共输入混列为同协议。
 
-## Phase 6 执行范围
+## Phase 6 验收结论
 
-**仅 N-CMAPSS DS03，一次交接。** 用最少新增训练补齐旧 Table III 的配对对照，验证分支分工与误差来源。先锁定清单，按 A–C 完成后一次提交。不引入新架构，不重新调参、删除异常种子或以测试表现选模。结果无论方向都交付。
+[交付 4570f54](https://github.com/weixiyue/kgld/commit/4570f5485bb4cb4fb34d837c421476ad9d066ce0) 直接承接 [任务 dd971d6](https://github.com/weixiyue/kgld/blob/dd971d6c4166434a8888344b6dfaa3e680e0a68f/docs/PROJECT_STATUS.md)。核查了 FiLM 开关、先验组合、报表差分和测试修改。Phase 4–6 逐机 CSV 共 846 组，新增 236 组，无重复组，每组覆盖相同六机 438 条 flight。独立复算五 seed 原生 MAE、配对差及分支读出与交付一致。109 项测试、权重重放、训练哈希和图按服务器交付记录，未在此重新运行。
 
-### A. 同预算 FiLM × 条件先验对照
+- Table III 改用四组配对结果。条件先验下去掉 FiLM，工况分支四项工况平均 R² 从 0.913 降至 0.684，健康 R² 从 0.559 升至 0.901。支持分支分工，不能推出完全独立。去 FiLM 的 MAE 配对差为 +0.006475 ± 0.026412，双固定先验下为 +0.000836 ± 0.026563，均不支持稳定增益。
+- 44、45 的偏差不能简单归因于同一缩放问题。保留全部 seed，报告长航程局限。旧 Table IV 的预算和初始化不匹配，只作历史记录。
 
-- 复用 Phase 4/5 的 full、fixed_both 五种子。补 no_film（双条件先验）和 no_prior_no_film（双标准正态保留 KL），各 42–46，新增 10 次正式训练。按已有 models/vae.py 与知识消融入口最小扩展，保持旧入口默认行为。去 FiLM 只移除 z_c 后验调制，保留共享主干、工况摘要解码路径、时序损失、HSIC 和所有公共参数。不要复用 100 轮旧消融。
-- 沿用 config/ablation/kgld_prior.yaml 的 200 轮、patience 100、cosine、无标签 val 重构选模及相同数据划分。核实保留参数的初始化、采样批次、RNG 对齐。42–44 和 45–46 尽量各自匹配原执行方式，记录实际环境和偏差。结构改变会改变前向及损失，不能要求不同结构损失相同。可先对一个 batch 作同结构重放检查。无法严格配对时如实标示，不追加未经计划的正式训练。
-- 汇总四组的原生 MAE/RMSE/Mon/Tren/Prog/MI 和设备等权结果，比较 no_film−full、no_prior_no_film−fixed_both 及两差之差。报告每个 seed、均值和样本标准差。复用冻结 OLS 探测 mu_d/mu_c 的健康和四个连续工况可预测性。只对相同协议作机制归因。若无明显改善，明确弱化相应贡献。
+## Phase 7 执行范围
 
-### B. 现有权重诊断与类别对比
+**仅 DS03，一次交接。** 检验 HSIC、成对排序和 Spearman 各自对原生 HI 及分支分工的影响，形成可替换 Table IV 的证据。暂不增加架构、基线或调参，不根据测试集选择训练方案。
 
-- 扩展原 Phase 5 的诊断至 seed 45/46，保持 42–44 不变。对 full、fixed_d、fixed_both 比较五种子的 raw 分布、dev 端点设备、标准化后偏差、早中晚误差、验证重构、标量与二维 fit-only OLS。分别判断 44 和 45，避免凭相似 MAE 断定同一原因。没有关键中间 checkpoint 时保留限制。
-- 从同一测试键给出 full、Hybrid AE、UIHAE 两协议及四组消融的逐机和短/中/长航程表，同时报告 flight 加权与设备等权。长航程 U10/11/13，短航程 U12/14，中航程仅 U15。明确每类训练与测试设备数，区分已有工况下跨设备表现与真正留类泛化。绘制六机原生曲线，均值带覆盖所有 seed，保留单 seed 曲线可查。不得据此做分组调参。
-- 核验稿件损失消融 Table IV 的可追溯预算和 seed，只做已有产物审计，缺来源则列明。将不满足公平对照的历史行单列。
+### A. 三组单项损失消融
 
-### C. 验证和交付
+- 训练前锁定起点、配置和已有 full 权重哈希。复用 Phase 4/5 的 full（42–46），以 config/ablation/kgld_prior.yaml 为准。复用 experiments/ablation/run_loss_ablation.py 的映射和现有训练入口，保留历史默认行为。no_hsic、no_pairwise、no_spearman 分别只将 lambda_hsic、lambda_mono、lambda_spearman 置零，每组五 seed，共新增 15 次。保留两条 KL、FiLM、W-summary 和其余项的阶段调度。不要引用旧单次 full 作对照。
+- 统一 516/147/438、200 轮上限、patience 100、cosine、首次最小 val 遮罩重构选模。沿用 Phase 6 的分批执行方式，核对同 seed 初始化、批次、随机流和学习率，记录差异和实跑轮数。验证预热、过渡、完整阶段实际损失系数及无标签选模。若发现不匹配先排查，无法配对则明确标注。
 
-- 复用现有报告与绘图接口，避免引入平行训练循环。运行完整 unittest，验证历史 checkpoint 兼容、消融只影响预期路径、选模无标签、分组统计与总体一致。保留旧 runs 与 CSV，新增一份 docs/PHASE6_TEST_AGGREGATES.csv 仅收增量，沿用前期键和逐机充分统计。公开仓库提供可重建主表的命令，服务器留全量产物。
-- 在下方交付区写入起点、环境、命令、十组运行的实际预算/epoch/哈希、配对核查、各表结果、故障与未验证项。明确哪些论文结论可保留、需降级或需替换。不要把结果写进任务区。完成后提交并推送，停止等待验收。
+### B. 论文表格与交付
+
+- 沿用离线 dev 全局反向 Min–Max，无裁剪或平滑。报告原生 MAE、RMSE、Mon、Tren、Prog、MI 及设备等权 MAE。列逐 seed、均值 ± 样本标准差和消融减 full 的配对差及方向。检查 44/45 和长航程设备是否主导差异，不据此删样本。另表报告 fit-only 冻结 OLS 的 mu_d、mu_c 健康与四工况 R²，仅作诊断。
+- 复用已有统计和报告代码，只新增 docs/PHASE7_TEST_AGGREGATES.csv 收录逐机增量。运行完整 unittest，核对六机键、汇总和公开数据重建命令。旧数据与运行目录保留。将起点、命令、环境、各次预算/选中轮/哈希、核验结果、Table IV 建议和限制写进下方新增的 Phase 7 交付记录。逐项判断证据是否支持贡献，不以指标改善作为验收条件。提交推送后等待验收。
 
 ## Phase 6 交付记录
 
