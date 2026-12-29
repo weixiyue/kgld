@@ -952,3 +952,59 @@ OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python -m unittest discover -s tests -v
 ```
 
 逐机复算字段、输出来源和实验预算见 [Phase 4 交付记录](docs/PROJECT_STATUS.md#phase-4-交付记录)。
+
+## Phase 5 DS03 稳定性与成对比较
+
+固定 seed 42–46，沿用 Phase 4 已验收的权重，新增 seed 45/46 的五个
+KGLD 变体和 Hybrid AE，以及两套各自独立的 UIHAE 重复。请为重新运行选择
+全新的输出目录。以下目录是本批正式产物的来源。
+
+```bash
+export OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2
+python -m experiments.comparison.report_phase5 --diagnose
+python -m experiments.comparison.report_phase5 --evaluate all --device cpu --threads 3
+python -m experiments.comparison.report_phase5 --aggregate docs/PHASE5_TEST_AGGREGATES.csv
+python -m experiments.comparison.report_phase5 --tables docs/PHASE5_TEST_AGGREGATES.csv
+python -m unittest discover -s tests -v
+```
+
+`--diagnose` 读取 Phase 4 的 keyed 预测、冻网表征及训练历史。每个对照的标签
+OLS 仅用 fit 设备，图中使用原生 HI。新增评估可通过
+`--evaluate kgld_full_45 uihae_fit_minmax_43` 分批执行。数据和权重均由之前的
+运行提供。论文表从 Phase 4 和 Phase 5 逐机统计复算，输出逐 seed、逐设备、
+成对差和 3/5 seed 两组统计。
+
+新训练沿用 Phase 4 命令与预算。KGLD 的正式运行在 GPU 上通过 PyTorch
+`save_on_cpu` 暂存反传张量。具有足够显存时，可直接使用 Phase 4 的
+`--prior` 命令并用评估的 `--prior-root` 参数指定其新目录。
+
+```bash
+for seed in 45 46; do
+  CUDA_VISIBLE_DEVICES=0 python - "$seed" <<'PY'
+import sys
+from pathlib import Path
+
+import torch
+from experiments.ablation.run_knowledge_ablation import run_prior
+
+seed = int(sys.argv[1])
+torch.set_num_threads(2)
+with torch.autograd.graph.save_on_cpu(pin_memory=True):
+    run_prior(Path(f'runs/ablation/prior/phase5_v1_offload/seed{seed}'), seed, 'cuda')
+PY
+done
+```
+
+基线输入 YAML 分别由 `runs/proposal_cnn_c`、`runs/training/uihae/v1_seed42`
+和 `runs/training/uihae/phase4_fit_minmax_seed42` 的实际快照派生。沿用上一节
+删除 `run_dir` 和 `run_metadata`，只改 `training.seed` 的方式。每个任务
+用 `train_proposal_cnn` 或 `train_uihae` 的原入口执行。例如未来可在
+`runs/analysis/phase5_v1` 保留的派生 YAML 上重跑同 seed，指定新输出目录。
+
+```bash
+CUDA_VISIBLE_DEVICES=1 python -m experiments.baselines.train_uihae \
+  --config runs/analysis/phase5_v1/uihae_fit_minmax_seed43.yaml --device cuda \
+  --run-dir runs/training/uihae/phase5_fit_minmax_seed43
+```
+
+完整预定清单及本批证据见 [Phase 5 交付记录](docs/PROJECT_STATUS.md#phase-5-交付记录)。

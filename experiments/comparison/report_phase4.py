@@ -144,6 +144,33 @@ def probe_statistics(directory, branch, labels):
     return rows, frame[[*KEYS, 'probe_split', 'hi_gt']], metadata, vectors.filter(regex='^representation_')
 
 
+def kgld_probe_statistics(directory, labels, targets, checkpoint_sha256):
+    case_rows, features, split, keys = [], {}, None, None
+    for branch in ('mu_d', 'mu_c'):
+        stats, branch_keys, metadata, vectors = probe_statistics(directory / branch, branch, labels)
+        case_rows.extend(stats)
+        branch_split = {key: metadata[key] for key in PARTITION}
+        if split is not None and (split != branch_split or not keys.equals(branch_keys)):
+            raise ValueError('KGLD probe branches use different partitions')
+        split, keys = branch_split, branch_keys
+        digest = metadata['checkpoint']['sha256']
+        if digest != checkpoint_sha256:
+            raise ValueError('KGLD HI and probe evaluations used different checkpoints')
+        features[branch] = vectors, digest
+    predicted, reports, params, condition_rows = fit_condition_probes(keys, targets, split, features)
+    predicted.to_csv(directory / 'condition_predictions.csv', index=False, mode='x')
+    for name, payload in [('metrics', reports), ('parameters', params)]:
+        with (directory / f'condition_{name}.json').open('x') as file:
+            json.dump(payload, file, indent=2, allow_nan=False)
+    for row in condition_rows:
+        row['branch'] = row.pop('method')
+        key = f"{row['target']}.{row['branch']}.{row['output_type']}"
+        row['dimension'] = params[key]['n_features']
+        row['rank'] = params[key]['rank']
+    case_rows.extend(condition_rows)
+    return case_rows
+
+
 def summarize(output: Path, csv: Path):
     """Track the paper run separately and preserve every test unit and score source."""
     if csv.exists():
@@ -170,29 +197,8 @@ def summarize(output: Path, csv: Path):
         if method == 'hcde':
             case_rows.extend(probe_statistics(directory / 'slow', 'slow', labels)[0])
         if method == 'kgld' and variant != 'historical':
-            features, split, keys = {}, None, None
-            for branch in ('mu_d', 'mu_c'):
-                stats, branch_keys, metadata, vectors = probe_statistics(directory / branch, branch, labels)
-                case_rows.extend(stats)
-                branch_split = {key: metadata[key] for key in PARTITION}
-                if split is not None and (split != branch_split or not keys.equals(branch_keys)):
-                    raise ValueError('KGLD probe branches use different partitions')
-                split, keys = branch_split, branch_keys
-                digest = metadata['checkpoint']['sha256']
-                if digest != case_rows[0]['checkpoint_sha256']:
-                    raise ValueError('KGLD HI and probe evaluations used different checkpoints')
-                features[branch] = vectors, digest
-            predicted, reports, params, condition_rows = fit_condition_probes(keys, targets, split, features)
-            predicted.to_csv(directory / 'condition_predictions.csv', index=False, mode='x')
-            for name, payload in [('metrics', reports), ('parameters', params)]:
-                with (directory / f'condition_{name}.json').open('x') as file:
-                    json.dump(payload, file, indent=2, allow_nan=False)
-            for row in condition_rows:
-                row['branch'] = row.pop('method')
-                key = f"{row['target']}.{row['branch']}.{row['output_type']}"
-                row['dimension'] = params[key]['n_features']
-                row['rank'] = params[key]['rank']
-            case_rows.extend(condition_rows)
+            case_rows.extend(kgld_probe_statistics(directory, labels, targets,
+                                                   case_rows[0]['checkpoint_sha256']))
         rows.extend(dict(method=method, variant=variant, seed=seed, **row) for row in case_rows)
     config = yaml.safe_load(Path('runs/kgld/config.yaml').read_text())
     raw_path = evaluate._resolve_main_h5_path(config['data'])
