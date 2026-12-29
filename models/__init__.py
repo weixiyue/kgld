@@ -12,7 +12,7 @@ from models.ocald import OCALD
 from models.proposal_cnn import ProposalCNN
 from models.residual import ResidualModel
 from models.uihae import UIHAE
-from models.vae import build_cvae_model, build_vae_model
+from models.vae import build_cvae_model, build_knowledge_ablation, build_vae_model
 
 
 def get_model_type(config: dict[str, Any]) -> str:
@@ -49,6 +49,8 @@ def build_model(raw_config: dict[str, Any], model_config: dict[str, Any]) -> nn.
         raise ValueError(f'unknown model_type: {model_type}')
     baseline_type = raw_config.get("experiment", {}).get("baseline_type") or None
     if baseline_type is None:
+        if model_config.get('disable_zc_film', False):
+            return build_knowledge_ablation(model_config, 'no_film')
         return KGLD(model_config)
     if baseline_type == "cvae":
         return build_cvae_model(model_config)

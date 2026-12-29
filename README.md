@@ -585,6 +585,22 @@ PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_loss_abla
 - 新增变体后先执行对应的 `--dry-run`。若还要加入 Linear Probe 对比，
   独立检查 `experiments/probe/run_linear_probe_comparison.py` 的变体筛选与权重校验规则。
 
+### DS03 Phase 6 配对 FiLM 消融
+
+`--prior` 使用 200 轮、patience 100 的 DS03 配置。下列两个变体均停用工况后验的
+FiLM 调制。第二组同时使用固定标准正态先验，两项 KL 均保留。
+
+```bash
+python -m experiments.ablation.run_knowledge_ablation --prior \
+  --prior-variants no_film no_prior_no_film --seed 42 --device cuda \
+  --output-dir runs/training/kgld/phase6_reproduction_seed42 --dry-run
+python -m experiments.comparison.report_phase6 --tables --output-dir runs/comparison/phase6_tables_rebuild
+```
+
+移除 `--dry-run` 可运行训练。上面的报表命令从仓库内三阶段逐机 CSV 重建原生指标、
+每 seed 配对差、冻结探测和航程分类表，只需项目依赖。完整重评、诊断与绘图命令以及
+各 seed 的 GPU 执行方式见 [Phase 6 交付记录](docs/PROJECT_STATUS.md#phase-6-交付记录)。
+
 ## 二维退化潜在空间与 HI 投影
 
 先确认论文对应的运行及 checkpoint；`runs/kgld` 和 `runs/kgld_tuning` 是不同运行，

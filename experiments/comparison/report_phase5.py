@@ -241,16 +241,20 @@ def tables(output, csv):
             table = frame[frame.seed.isin(SEEDS[:count])].groupby(groups)[metrics].agg(['mean', 'std'])
             table.to_csv(output / f'{name}_{count}_seeds.csv', mode='x')
 
-    learned = combined[combined.method.eq('kgld') & combined.variant.isin(phase4.PRIOR_VARIANTS)
-                       & combined.output_type.ne('scaled_hi')]
+    learned = combined[combined.method.eq('kgld') & combined.variant.isin(phase4.PRIOR_VARIANTS)]
+    probe_table(learned).to_csv(output / 'labelled_probe_by_seed.csv', index=False, mode='x')
+
+
+def probe_table(aggregates):
+    """Pool the frozen probe metrics from per-device sufficient statistics."""
+    learned = aggregates[aggregates.output_type.ne('scaled_hi')]
     probe_keys = [*MODEL_KEYS, 'branch', 'target', 'output_type']
     terms = ['n', 'abs_error_sum', 'squared_error_sum', 'target_sum', 'target_squared_sum']
     probes = learned.groupby(probe_keys)[terms].sum().reset_index()
     probes['mae'] = probes.abs_error_sum / probes.n
     probes['rmse'] = np.sqrt(probes.squared_error_sum / probes.n)
     probes['r2'] = 1 - probes.squared_error_sum / (probes.target_squared_sum - probes.target_sum**2 / probes.n)
-    probes[[*probe_keys, 'n', 'mae', 'rmse', 'r2']].to_csv(output / 'labelled_probe_by_seed.csv',
-                                                         index=False, mode='x')
+    return probes[[*probe_keys, 'n', 'mae', 'rmse', 'r2']]
 
 
 def main():

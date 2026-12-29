@@ -28,6 +28,7 @@ VARIANTS = {
 }
 PRIOR_CONFIG = BASE_CONFIG.with_name('ablation') / 'kgld_prior.yaml'
 PRIOR_VARIANTS = ('full', 'fixed_d', 'fixed_c', 'fixed_both', 'invariant_d')
+FILM_VARIANTS = ('no_film', 'no_prior_no_film')
 CHECKPOINT_TYPE = 'kgld_knowledge_ablation'
 
 
@@ -193,7 +194,11 @@ def run_prior(output: Path, seed: int, device: str, dry_run: bool = False,
     for variant in variants:
         config = copy.deepcopy(baseline)
         config['experiment'] = dict(seed=seed)
-        config['model']['prior_variant'] = variant
+        if variant in FILM_VARIANTS:
+            config['model']['disable_zc_film'] = True
+            config['model']['prior_variant'] = 'full' if variant == 'no_film' else 'fixed_both'
+        else:
+            config['model']['prior_variant'] = variant
         if variant == 'invariant_d':
             config['loss_weights']['lambda_hsic_u'] = 1
         config['run_metadata'] = dict(seed=seed, variant=variant, split_seed=42, sampler_seed=42,
@@ -217,7 +222,7 @@ def main() -> None:
     parser.add_argument('--device', choices=['cpu', 'cuda'], default='cpu')
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--prior', action='store_true', help='run the paper-budget paired prior ablation')
-    parser.add_argument('--prior-variants', nargs='+', choices=PRIOR_VARIANTS)
+    parser.add_argument('--prior-variants', nargs='+', choices=PRIOR_VARIANTS + FILM_VARIANTS)
     args = parser.parse_args()
     if args.prior:
         torch.set_num_threads(2)
