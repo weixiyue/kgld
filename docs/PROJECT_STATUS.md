@@ -1,6 +1,6 @@
 # KGLD 论文修订与实验交接
 
-**2026-12-28 · Phase 3 已验收，Phase 4 已交付待验收。** 基线代码 [63d530e](https://github.com/weixiyue/kgld/tree/63d530ef6b9cb0f49db01e3174880eda34e024f8)，该版本的[历史重构记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/docs/PROJECT_STATUS.md)可追溯。
+**2026-12-29 · Phase 4 工程验收通过，Phase 5 已发布。** 基线代码 [63d530e](https://github.com/weixiyue/kgld/tree/63d530ef6b9cb0f49db01e3174880eda34e024f8)，该版本的[历史重构记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/docs/PROJECT_STATUS.md)可追溯。
 
 目标是补足 2025–2026 年对比，分别检验无标签标量 HI 和冻结表征能否恢复健康状态。每阶段一次提交交接，性能高低不作为通过条件。
 
@@ -18,10 +18,10 @@
 | 1 | DS03 论文基线核验 + NeurIPS 2025 Frame Projections 真实训练与线性探测 | 已验收，探测异常已记录 |
 | 2 | 同任务 HI 对比。优先 UIHAE，再选 Contrastive HI 或 DTC-VAE。核验原文、代码及监督条件，完成 DS03 训练、统一重评和探测复核 | 已验收 |
 | 3 | H-CDE、UIHAE 及 KGLD 交叉探测。比较相同健康水平下的额外工况信息 | 已验收 |
-| 4 | 固定 FiLM 比较双分支先验的四种组合，补工况不变对照、逐设备误差与关键模型多种子实验 | 已交付，待验收 |
-| 5 | 核验电池代码来源、容量标定和 ID/OOD 划分后迁移核心方法。按证据决定 DS03 留一工况实验，汇总论文表图及限制 | 待发布 |
+| 4 | 固定 FiLM 比较双分支先验的四种组合，补工况不变对照、逐设备误差与关键模型多种子实验 | 已验收 |
+| 5 | DS03 稳定性与公平对照，核验电池来源和 ID/OOD，汇总论文表图及限制 | 当前 |
 
-后续候选与依据：[UIHAE](https://doi.org/10.1016/j.measurement.2026.120571)、[Contrastive HI](https://doi.org/10.1109/TR.2024.3397394)、[H-CDE 源码](https://github.com/EPFL-IMOS/hcde/tree/b5cfa1e069bd824ad65fc0ad427dd0e828ebf936)、[DCD-VAE](https://doi.org/10.1016/j.ress.2024.110653)。H-CDE 原文采用 DS01 短航程，迁移 DS03 须报告改动。UIHAE 仅比较 HI 模块，缺少可靠细节时不凭摘要实现。当前 main 无电池入口，不据此推断服务器没有电池代码。
+后续候选与依据：[UIHAE](https://doi.org/10.1016/j.measurement.2026.120571)、[Contrastive HI](https://doi.org/10.1109/TR.2024.3397394)、[H-CDE 源码](https://github.com/EPFL-IMOS/hcde/tree/b5cfa1e069bd824ad65fc0ad427dd0e828ebf936)、[DCD-VAE](https://doi.org/10.1016/j.ress.2024.110653)。H-CDE 原文采用 DS01 短航程，迁移 DS03 须报告改动。UIHAE 仅比较 HI 模块。当前 main 无电池入口，不据此推断服务器没有电池代码。
 
 ## Phase 1 验收结论
 
@@ -51,44 +51,50 @@
 - KGLD 的 mu_d/mu_c 健康探测 OLS R² 为 0.944792/0.244422，四个工况目标 R² 等权平均分别为 0.159718/0.934322。H-CDE 慢/快分别为 0.427966/0.894389。相对参考 HI-only，mu_d 与 H-CDE 慢状态四项增量均值为 0.246259/0.421741。支持当前任务中的语义分工和较低额外工况可预测性，受输入不对称、历史、表征维数和六台测试机限制，不等同于统计独立、因果效应或形式化可辨识性。
 - Contrastive HI 的冻结向量 OLS R² 0.316170，高于 OC-SVM 标量重新拟合 OLS 的 −0.001888。弱读出与有限表征质量均可能影响最终 HI。暂不继续针对 test 调参；Frame Projections 异常记录保留。DCD-VAE 未执行，后续仅有充分资料且确实需要再补。近期主表仍缺与 KGLD 同量级的强基线，Phase 4 强化公平性与机制验证。
 
-## Phase 4 执行范围
+## Phase 4 验收结论
 
-**一次集中交付。** 核心任务为双分支条件先验和主动工况不变对照，附关键方法三个随机种子与 UIHAE 源文归一化敏感性。继续使用仓库现有模型、训练、评估和消融入口，不改变老运行、历史配置和默认模型行为。
+[交付与原任务](https://github.com/weixiyue/kgld/blob/11db3113f63accd369e07e28de138f3f873c8cce/docs/PROJECT_STATUS.md) · [逐机统计](PHASE4_TEST_AGGREGATES.csv)
 
-### A. 双分支先验与工况不变实验
+检查先验输出、HSIC 开关、同种子初始化及采样、fit-only Min–Max 与评估路径。12 个变更 Python 文件通过语法解析。逐机统计 2,178 行，363 组各 438 条，复算主要误差、条件探测与跨种子均值。服务器报告 107 项单测通过，评审端未重跑训练或直接核验服务器权重。工程交付通过，研究结论需调整。
 
-1. 从已验收的 `runs/kgld/config.yaml` 与 checkpoint 核对实际论文配置，建立独立修订 YAML，固定 200 轮及 patience 100（其余保持历史快照，包括 W-summary、三阶段边界和 loss 权重）。若历史其他参数与默认不同，以核实的快照为准并记录差异；不得用新默认 100 轮偷偷替代。训练按原有无标签 val 重构选模规则。固定 516/147/438 flight、split/sampler seed 42。新 seed 42、43、44 三个显式初始化种子。旧论文 checkpoint 初始化 seed 未知，单列，不混入均值。
-2. 固定 FiLM、共享 backbone、decoder W-summary、后验、HI head、KL 权重和 temporal/HSIC 约束，比较 5 组。条件化开关仅改变先验输出，关闭时对应分支的均值和 logvar 为 0，不删除 KL，不混同 no_film。
-   
-   | 变体 | 退化先验 | 工况先验 | 额外损失 |
-   | --- | --- | --- | --- |
-   | full | p(z_d\|u) | p(z_c\|u) | 无 |
-   | fixed_d | N(0,I) | p(z_c\|u) | 无 |
-   | fixed_c | p(z_d\|u) | N(0,I) | 无 |
-   | fixed_both | N(0,I) | N(0,I) | 无 |
-   | invariant_d | N(0,I) | p(z_c\|u) | HSIC(mu_d,u)，权重 1 |
+- 三 seed 原生 MAE 为 full 0.083988±0.079028、Hybrid AE 0.087934±0.021747。论文历史运行的 50% 降幅不能概括多种子表现。seed 44 六机均偏差较大，Tren 仍为 0.971189。五种配置均遇到此问题，不能只归因于条件先验。
+- fixed_d 0.081985、fixed_c 0.083867、fixed_both 0.083238、invariant_d 0.083424。当前证据支持分支功能分工，尚未证实双先验对 HI 精度必需或主动工况抑制伤害 HI。工况先验对 mu_c 工况读出有帮助。旧表 III 的大幅差异需核对原配置和配对条件。
+- UIHAE seed 42 在 fit-only Min–Max 下 MAE 0.073199、MAPE 16.74%，比公共输入下 0.321958 明显改善。保留两种协议，注明原文口径差异。H-CDE 300 步的 MAE 改善但 R² 下降，不据 test 换预算。
 
-   invariant_d 从 fixed_d 增加一个明确的边缘工况独立性目标，原有 z_d/z_c HSIC 保留。额外项阶段 1 为零，阶段 2/3 启用。u 使用当前已规范化的 11 维条件描述符，记录各项损失。零权重默认与旧代码计算保持一致。该实验是主动抑制工况信息的代表，不保证严格独立，不作全方法概括。
-3. 同 seed 下共享初始权重、采样序列、随机数起点、训练设置和选模规则；允许各变体自然早停。优先保持先验网络参数结构不变，通过既有 ablation/vae 机制或最小显式开关控制输出。在 checkpoint 与 config 记录 variant，评估与探测重建同一变体。用测试验证固定先验不随 u 变化且 KL 数值正确、条件分支仍有梯度、FiLM/解码器保持、full 同旧实现初始前向及损失等价。扩展既有入口和 YAML，不创建多套训练循环。
-4. 五变体 × 三 seed 正式训练（15 次）。按 seed 完成配对，输出独立 runs/ablation/prior/revision_v1 下的目录。每次都用原协议重评 HI 六指标及稿件 Prog，做 mu_d、mu_c 的参考 HI OLS 探测及四种连续工况的 OLS/HI+representation 探测。报告每个 seed 的结果、mean±sample std、full 与 fixed_d/invariant_d 的配对差。训练结果偏差和失败保留，禁止按 test 替换 seed、删异常值或选择 best seed。
+## Phase 5 执行范围
 
-### B. 关键对照重复及 UIHAE 公平性诊断
+**一批交付。先完成 A/B，同时核查 C，最后集中汇总。** 用户指示执行本阶段后按以下固定预算开展。只增量扩展已有入口，避免另建框架。不改默认训练、既有分数、旧产物和历史论文配置。执行前记录 Git 起点、预定运行清单和已有权重，禁止根据 test 选择 seed、改训练预算、校准或筛选方法。
 
-- 复用 seed 42 的既有 Hybrid AE、UIHAE、H-CDE 运行，新补 seed 43/44。各自保持 Phase 1/3 的实际快照、预算和选模规则，分别比较 HI 或 slow-state OLS/Ridge。总计六次额外训练。报告三 seed 所有结果与统计、实际优化步数，测试机不重分。若 Hybrid 原版存在不能独立重复的源差异，使用已记录配置说明。
-- UIHAE 的 Phase 3 实现远低于原文，补一次固定 seed 42 的源文归一化敏感性：在原始 0.1 Hz X/W 上从七台 fit 设备拟合逐通道全局 Min–Max，val/test 仅变换、不裁剪；同样 50/1 窗口、训练结构、20 epochs、batch 512、eta 0.5、末轮。复用短窗机制与评估，独立 cache/run 不覆盖原数据。若当前接口难以支持，最小独立预处理选项；只用训练设备的统计量，不用测试全寿命 min/max。记录常数通道处理及配置哈希，明确这是敏感性对照，并非原文未披露的精确协议。对每台机报告 raw z 与 cycle 的 Pearson/Spearman、首末变化、窗口到 flight 的均值及误差，同 Phase 3 比较。不做 test-driven 超参搜索，不按效果择优移入公共协议主表。
-- CPU 低成本时间代理基线：用负 cycle 序号与负累积有效运行时间（若原始真实时间可得）分别构造分数，统一 dev 变换、test 仅使用当前时刻累计值。不得以该设备最终寿命归一化。对 H-CDE 的时间输入与 KGLD 退化知识提供参照。输出标记为 heuristic，不纳入神经训练均值。
-- H-CDE 额外一次固定 seed 42 的预算敏感性：原 60 轮只有 60 次整轨迹更新，另用 300 次更新（相同数据、模型及优化器，末轮）并做同样 OLS/Ridge，不用 test 选轮数。与 60 步结果并列报告，不混入固定预算三 seed 统计。
-- 不重新训练 Frame Projections、Contrastive HI，不在本阶段额外搜索其他论文。H-CDE 预算差异、UIHAE 原文协议不明与三台/六台小样本限制在报告中明确保留。使用相同评价类型比较，不用带标签 probe 填 HI 主表。
+### A. 定位高趋势与高误差并存的原因
 
-### C. 统一验证与交付
+- 复用 Phase 4 full、fixed_d、fixed_both 的 seed 42–44，核对旧论文 full 与 no_prior 的实际 YAML、初始化、预算、采样和 checkpoint。逐项核对旧表 III 与新配对实验，旧来源不明时写明缺项。用已有日志对照各阶段重构、KL、排序、HSIC、早停点和分数尺度；若无中间权重不虚构曲线。
+- 在 fit/val/test 分别报告原始分数分位数、dev 缩放端点及来源设备、超界率和近常数情况。对各机报告有符号偏差、MAE/RMSE、首末 HI、前中后段误差（仅事后分析）、带符号相关。画 U10、U12、U15 的三 seed 预测和参考曲线，补全六机误差表。检查 seed 44 的形状、偏移和尺度，区分全局缩放与表征问题。
+- 同一批权重分别用标量 raw score 和二维 mu_d 做 fit-only StandardScaler + OLS，报告三 split 的 R²/MAE/RMSE。诊断时保留原生 HI。两种探测都使用参考标签，绝不能将回归校准后的结果放进无监督主表。输出对照解释与不确定项，不能凭 test 进行模型修补。
 
-- 运行完整 unittest，核对现有 checkpoint 和既有指标路径兼容。实际完整训练允许在两张空闲 GPU 合理并行，禁止抢占其他进程。若资源不足先完成配对 seed 42 的五变体和 UIHAE 敏感性，再完成剩余 seed；未完成如实标部分，不新增中间交接。
-- 在本页提交 Phase 4 简报和一份小型 docs/PHASE4_TEST_AGGREGATES.csv，沿用前阶段字段并补 variant/seed，逐设备统计足以复算各指标、均值、std 与配对差。另在简报列出所有模型预算、checkpoint epoch、哈希、命令、seed、各阶段耗时、测试及异常。对照结果和机制实验用独立表；结论取决于实际结果，优先回答 fixed_d 对 full 的差异及主动工况不变对健康精度与工况可预测性的影响。
-- 完成后更新任务页状态，提交并推送。Phase 5 再处理电池/OOD 和最终结果图表。严格在线归一化尚未验证，本阶段不宣称在线性能；不覆盖历史 artifacts。不在本阶段提交论文修改或新增大体量日志。
+### B. 扩充配对种子及 UIHAE 比较
+
+- 预先锁定 42–46 共五个种子。保留 42–44 的全部结果，补 45、46 的五个 KGLD 配置和 Hybrid AE（12 次训练）。沿用 Phase 4 的 200 轮、patience 100、原选模与成对初始化控制。报告首三种子与扩展五种子两个统计，明确扩展是已观察原结果后的稳健性分析。每个新增变体复用同样的 HI、健康和工况探测。禁止淘汰 seed 44。保留所有完成和失败记录。
+- UIHAE fit_minmax 固定 Phase 4 的训练设备归一化，复用 42，补 43–46 四次。公共标准化复用 42–44，补 45、46 两次。总体 B 新增 18 次。两种输入分别列示，报告五 seed、逐机、每种子差值及 Mon/Tren/Prog/MI、MAE、RMSE、MAPE 与有效计数。不得从两个协议挑低值合成一行。同步保留各模型实际可见数据，明确逐机全轨迹统计的离线限制。
+- 对 full、fixed_d、fixed_c、fixed_both、invariant_d 汇总均值、样本标准差、逐 seed 配对差；比较 full 与 Hybrid AE 在每个 seed 和设备上的变化，另报设备等权宏平均与 flight 加权结果。相同设备跨 seed 重复，禁止将窗口当独立重复。对方法优劣不预设结论。
+
+### C. 电池、OOD 与实验边界
+
+- 当前 main 未见电池入口。先在服务器已有项目和已授权同项目历史记录中定位 NASA RW 解析、ID/OOD 缓存、真实运行与容量映射，记录来源版本、设备名单、采集策略、采样数、数据排除规则、容量积分、参考放电与插值、SOH 分母及绝对数值校准来源。核对 ID 6474/2295、OOD 4149/4620 为历史线索，必须据实确认。检查设备交叉、目标域参与拟合、测试容量端点及未来信息。报告可用性，缺失时完成其他任务并明确阻塞，禁止由论文表格捏造数据。
+- 优先重评既有 ID 权重，不追加 KGLD 正式 ID 训练。代码、缓存、协议、预算均可核验且已有原生模型接口时，完成已有 ID 的 KGLD/Hybrid AE 比较及 OOD 的同口径对照。OOD 已有权重优先复用，缺失时仅按既定源域协议对 KGLD 和 Hybrid AE 各一次 seed 42，禁止复用含目标域训练机的 ID 权重。仅有真实量纲依据时报告 SOH 百分点误差。需另建电池管线或跨仓库搬迁时先列缺口，不直接把未审核代码或私有数据推到公开仓库。
+- 本批暂缓 DS03 留一工况训练。先列三航程类设备数及未见类编码与归一化处理，记录限制，避免把已见类上的设备泛化称为未见工况泛化。
+
+### D. 交付与验收
+
+- 复用原汇总与绘图代码。服务器保留逐 flight 结果、图表、checkpoint 和日志。提交本页简报和一份精简 docs/PHASE5_TEST_AGGREGATES.csv，延续前期逐设备充分统计，补 protocol、seed、输出类型、误差和、必要目标矩、首末值与 MAPE 分母信息。旧数据可用固定 SHA 引用，避免重复提交。图表优先提供可从仓库汇总重建的数据和命令。主表与探测、敏感性、历史运行分开，Prog 统一绝对差，FC 单列。
+- 运行完整 unittest，核验模型/缓存兼容、配对、无标签边界、fit-only 探测、输出与旧结果一致。简报含命令、版本、耗时、权重哈希、复算结果、论文主张的证据与限制、电池进展。无来源或无证据的部分标未完成。更新交付状态，提交并推送后停止，一次验收。
+
+## Phase 5 交付记录
+
+待执行。
 
 ## Phase 4 交付记录
 
-**Phase 4 · 已交付，待验收。** 从 GitHub `main` 快进至 `a07f44ed9565f3a188f2daae727aa5f06b6cf732` 后开始。完成五种 KGLD 变体 × 三 seed、Hybrid AE/UIHAE/H-CDE 各两次重复、一次 UIHAE Min–Max、一次 H-CDE 300 步敏感性，以及两种时间代理。命令和路径见 [README](../README.md#phase-4-双分支先验与对照重复)，逐机充分统计见 [PHASE4_TEST_AGGREGATES.csv](PHASE4_TEST_AGGREGATES.csv)。
+**Phase 4 · 工程验收通过。** 从 GitHub `main` 快进至 `a07f44ed9565f3a188f2daae727aa5f06b6cf732` 后开始。完成五种 KGLD 变体 × 三 seed、Hybrid AE/UIHAE/H-CDE 各两次重复、一次 UIHAE Min–Max、一次 H-CDE 300 步敏感性，以及两种时间代理。命令和路径见 [README](../README.md#phase-4-双分支先验与对照重复)，逐机充分统计见 [PHASE4_TEST_AGGREGATES.csv](PHASE4_TEST_AGGREGATES.csv)。
 
 - **退化分支先验。** `full` 和 `fixed_d` 的平均原生 HI MAE 分别为 0.083988 和 0.081985。同 seed 的 MAE 差为 −0.002003 ± 0.003807，`mu_d` 健康 OLS R² 差为 +0.005331 ± 0.008055，工况 R² 差为 −0.016830 ± 0.001863。三 seed 下固定退化先验的健康误差差异较小。seed 44 在五组的 MAE 均为 0.169–0.175，seed 42/43 为 0.036–0.040。保留该跨变体初始化差异。相对 full，固定工况先验时 `mu_c` 四工况平均 R² 下降 0.155498，固定双先验时下降 0.161909。
 - **主动工况抑制。** 从 `fixed_d` 增加 HSIC 后，`mu_d` 工况平均 R² 从 0.095906 到 −0.024868，控制参考 HI 后的平均增量 R² 从 0.132642 到 −0.021624。健康 OLS R² 从 0.888985 到 0.897049，原生 HI MAE 从 0.081985 到 0.083424。该设定降低了四个工况目标的线性可预测性，三 seed 的标量健康误差变化较小。负增量表示加入表征未改善该线性模型的样本外误差。
