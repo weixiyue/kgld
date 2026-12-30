@@ -1,6 +1,6 @@
 # KGLD 论文修订与实验交接
 
-**2026-12-30 · Phase 6 工程验收通过，Phase 7 已交付待验收。** 基线代码 [63d530e](https://github.com/weixiyue/kgld/tree/63d530ef6b9cb0f49db01e3174880eda34e024f8)，该版本的[历史重构记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/docs/PROJECT_STATUS.md)可追溯。
+**2026-12-30 · Phase 7 工程验收通过，Phase 8 待执行。** 基线代码 [63d530e](https://github.com/weixiyue/kgld/tree/63d530ef6b9cb0f49db01e3174880eda34e024f8)，该版本的[历史重构记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/docs/PROJECT_STATUS.md)可追溯。
 
 **本仓库仅开展 N-CMAPSS 数据集的开发、实验与验收。** 电池研究由独立仓库管理，不在此处检索、迁移或验收。
 
@@ -23,7 +23,8 @@
 | 4 | 固定 FiLM 比较双分支先验的四种组合，补工况不变对照、逐设备误差与关键模型多种子实验 | 已验收 |
 | 5 | DS03 稳定性与公平对照，汇总论文表图及限制 | 已验收 |
 | 6 | DS03 同预算 FiLM 消融、五种子诊断及修稿证据 | 已验收 |
-| 7 | DS03 同预算损失消融与 Table IV 修订 | 已交付，待验收 |
+| 7 | DS03 同预算损失消融与 Table IV 修订 | 已验收 |
+| 8 | DS03 新种子复核 Spearman 对精度与轨迹质量的影响，整理修稿证据 | 待执行 |
 
 后续候选与依据：[UIHAE](https://doi.org/10.1016/j.measurement.2026.120571)、[Contrastive HI](https://doi.org/10.1109/TR.2024.3397394)、[H-CDE 源码](https://github.com/EPFL-IMOS/hcde/tree/b5cfa1e069bd824ad65fc0ad427dd0e828ebf936)、[DCD-VAE](https://doi.org/10.1016/j.ress.2024.110653)。H-CDE 原文采用 DS01 短航程，迁移 DS03 须报告改动。UIHAE 仅比较 HI 模块。
 
@@ -80,19 +81,28 @@
 - Table III 改用四组配对结果。条件先验下去掉 FiLM，工况分支四项工况平均 R² 从 0.913 降至 0.684，健康 R² 从 0.559 升至 0.901。支持分支分工，不能推出完全独立。去 FiLM 的 MAE 配对差为 +0.006475 ± 0.026412，双固定先验下为 +0.000836 ± 0.026563，均不支持稳定增益。
 - 44、45 的偏差不能简单归因于同一缩放问题。保留全部 seed，报告长航程局限。旧 Table IV 的预算和初始化不匹配，只作历史记录。
 
-## Phase 7 执行范围
+## Phase 7 验收结论
 
-**仅 DS03，一次交接。** 检验 HSIC、成对排序和 Spearman 各自对原生 HI 及分支分工的影响，形成可替换 Table IV 的证据。暂不增加架构、基线或调参，不根据测试集选择训练方案。
+[交付 f0f08cf](https://github.com/weixiyue/kgld/commit/f0f08cf530fa15d190de1b66de453ce3034b9a47) 直接承接 [任务 4a90c73](https://github.com/weixiyue/kgld/blob/4a90c733db9d2df470284be4a0e12674476c2a83/docs/PROJECT_STATUS.md)。核对配对入口、统计提取及报表，三个 Python 文件通过语法解析。新增 990 行、165 组均覆盖六机 438 条 flight，与 Phase 4–6 无重复组，15 个权重哈希均见交付记录。独立复算四组原生七列均值及样本标准差、逐 seed MAE 差和退化分支健康 R²，与交付一致。训练日志、权重重载和 109 项单测依服务器报告，未在验收端重跑。
 
-### A. 三组单项损失消融
+- 采用配对 Table IV。去成对排序后五个 seed 的 MAE 均上升，平均增加 0.190718，退化分支健康 R² 从 0.885 降至 0.654。保留成对排序。HSIC 的 MAE 差为 −0.000465，未见稳定收益，也不能由此断言其对非线性依赖无效。
+- 去 Spearman 的 MAE 从 0.097565 降至 0.074163，五个 seed 中三个改善，约 93% 的净降幅来自 44、45。Tren 和 Prog 在五个 seed 均下降。暂保留原模型、默认配置及五种子主表，另做一次固定方案复核，不能依据已看过的 test 改选主模型。
 
-- 训练前锁定起点、配置和已有 full 权重哈希。复用 Phase 4/5 的 full（42–46），以 config/ablation/kgld_prior.yaml 为准。复用 experiments/ablation/run_loss_ablation.py 的映射和现有训练入口，保留历史默认行为。no_hsic、no_pairwise、no_spearman 分别只将 lambda_hsic、lambda_mono、lambda_spearman 置零，每组五 seed，共新增 15 次。保留两条 KL、FiLM、W-summary 和其余项的阶段调度。不要引用旧单次 full 作对照。
-- 统一 516/147/438、200 轮上限、patience 100、cosine、首次最小 val 遮罩重构选模。沿用 Phase 6 的分批执行方式，核对同 seed 初始化、批次、随机流和学习率，记录差异和实跑轮数。验证预热、过渡、完整阶段实际损失系数及无标签选模。若发现不匹配先排查，无法配对则明确标注。
+## Phase 8 执行范围
 
-### B. 论文表格与交付
+**仅 DS03，一次交接。** 只检验去 Spearman 后误差下降能否跨新初始化重现，以及轨迹质量有何代价。训练前固定以下方案，结果无论方向均交付。
 
-- 沿用离线 dev 全局反向 Min–Max，无裁剪或平滑。报告原生 MAE、RMSE、Mon、Tren、Prog、MI 及设备等权 MAE。列逐 seed、均值 ± 样本标准差和消融减 full 的配对差及方向。检查 44/45 和长航程设备是否主导差异，不据此删样本。另表报告 fit-only 冻结 OLS 的 mu_d、mu_c 健康与四工况 R²，仅作诊断。
-- 复用已有统计和报告代码，只新增 docs/PHASE7_TEST_AGGREGATES.csv 收录逐机增量。运行完整 unittest，核对六机键、汇总和公开数据重建命令。旧数据与运行目录保留。将起点、命令、环境、各次预算/选中轮/哈希、核验结果、Table IV 建议和限制写进下方新增的 Phase 7 交付记录。逐项判断证据是否支持贡献，不以指标改善作为验收条件。提交推送后等待验收。
+### A. 新种子配对复核
+
+- 新增 Full 与 no_spearman 各 47–51 五个 seed，共 10 次。锁定起点、种子、配置哈希和运行路径。复用 Phase 7 配对训练与评估路径，按需最小扩展变体选择和报表参数，保持旧命令默认行为。不增加平行训练循环、通用框架或新模型。
+- 沿用 config/ablation/kgld_prior.yaml，唯一损失差异为 lambda_spearman 从 0.5 到 0。保留 HSIC、成对排序、双条件先验、FiLM 和 W-summary。固定原划分 516/147/438、200 轮上限、patience 100、cosine、首次最低无标签 val 遮罩重构选模。每对使用相同设备和执行方式，核实初始参数、采样、随机流、学习率及 1–25 轮损失一致性。记录偏差。不得试权重、换种子、按 test 选 epoch 或追加训练。
+- 沿用离线全 dev 反向 Min–Max，无裁剪或平滑。主分析仅用新五对，报告 no_spearman 减 Full 的原生 MAE 逐对差、均值、样本标准差、中位数、改善数及逐一去掉一个 seed 后的均差范围。并列 RMSE、设备等权 MAE、Mon、Tren、Prog、MI、逐机及航程组误差。沿用 fit-only OLS 报告 mu_d 健康 R²，仅作诊断。旧五对和合并十对单列，不能与只跑五个种子的基线混排。
+
+### B. 修稿取舍与交付
+
+- 若新五对均差和中位数均为负且逐一去掉一个 seed 后均差仍为负，可报告平均误差改善对新初始化较稳健，同时列明轨迹代价。否则按混合证据报告。此规则仅用于描述稳定性。同一批设备已多次评估，新增种子不能证明独立设备泛化。保持 Full 为原稿主模型，不自动改默认参数。
+- 在本页 Phase 8 交付记录中简列现有近期对比的年份、出处、任务、监督条件、适配和可用表格，依据仓库可追溯来源，缺证据标待核。分开原生 HI 与冻结探测，说明对原拒稿意见还有哪些缺口。无需另写综述或增加基线。
+- 跑完整 unittest，验证旧表可重建、新组覆盖和配对统计。保留历史产物，仅新增 docs/PHASE8_TEST_AGGREGATES.csv 存逐机增量。记录命令、环境、实际预算、选中轮、哈希、复算结果与限制。一次提交推送后等待验收。
 
 ## Phase 7 交付记录
 
