@@ -62,6 +62,30 @@ class LossAblation(unittest.TestCase):
             with self.subTest(weights=weights), self.assertRaisesRegex(ValueError, 'loss_weights mismatch'):
                 experiment.variant_configs(dict(baseline, loss_weights=weights), Path('/tmp/unused'), 42)
 
+    def test_paired_full_and_no_spearman_selection(self):
+        baseline = yaml.safe_load(experiment.PRIOR_CONFIG.read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'output'
+            stream = io.StringIO()
+            with contextlib.redirect_stdout(stream):
+                experiment.run(output, 47, 'cuda', dry_run=True, paired=True,
+                               variants=('full', 'no_spearman'))
+            self.assertFalse(output.exists())
+            parser = json.JSONDecoder()
+            full, end = parser.raw_decode(stream.getvalue())
+            ablation, _ = parser.raw_decode(stream.getvalue()[end:].lstrip())
+            self.assertEqual((full['variant'], ablation['variant']), ('full', 'no_spearman'))
+            self.assertEqual(full['loss_change'], {})
+            self.assertEqual(ablation['loss_change'], {'lambda_spearman': {'before': 0.5, 'after': 0}})
+            self.assertEqual(full['bookkeeping']['run_metadata']['source_config'], str(experiment.PRIOR_CONFIG))
+            with self.assertRaisesRegex(ValueError, 'full requires paired mode'):
+                experiment.run(output, 47, 'cuda', dry_run=True, variants=('full',))
+            configs = experiment.variant_configs(baseline, output, 47, experiment.PRIOR_CONFIG,
+                                                 variants=('full', 'no_spearman'))
+            self.assertEqual(configs['full']['loss_weights'], baseline['loss_weights'])
+            self.assertEqual(configs['no_spearman']['loss_weights'], dict(baseline['loss_weights'], lambda_spearman=0))
+            self.assertEqual(configs['full']['training']['total_epochs'], 200)
+
     def test_dry_run_has_no_data_training_or_outputs(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'output'

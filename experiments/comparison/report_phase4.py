@@ -57,7 +57,7 @@ def archived_hi(method, variant, seed):
     return None
 
 
-def evaluate_case(method, variant, seed, run, output, device):
+def evaluate_case(method, variant, seed, run, output, device, *, probe_condition=True):
     start = time.perf_counter()
     config, checkpoint = (str(run / name) for name in ('config.yaml', 'best.pt'))
     destination = output / case_id(method, variant, seed)
@@ -67,8 +67,9 @@ def evaluate_case(method, variant, seed, run, output, device):
     if method == 'hcde':
         probe.run(config, checkpoint, str(destination / 'slow'), device, ridge=True)
     if method == 'kgld' and variant != 'historical':
-        for role, branch in [('mu_d', None), ('mu_c', 'condition')]:
-            probe.run(config, checkpoint, str(destination / role), device, branch=branch)
+        probe.run(config, checkpoint, str(destination / 'mu_d'), device)
+        if probe_condition:
+            probe.run(config, checkpoint, str(destination / 'mu_c'), device, branch='condition')
     (destination / 'seconds.json').write_text(json.dumps(time.perf_counter() - start))
 
 

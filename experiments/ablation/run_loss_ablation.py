@@ -30,7 +30,8 @@ VARIANTS = dict(no_hsic='lambda_hsic', no_pairwise='lambda_mono', no_spearman='l
 def check_variant_parameters(baseline: dict, config: dict, variant: str) -> None:
     """Require exactly the designated loss change, allowing only run bookkeeping."""
     expected, actual = copy.deepcopy(baseline), copy.deepcopy(config)
-    expected['loss_weights'][VARIANTS[variant]] = 0
+    if variant != 'full':
+        expected['loss_weights'][VARIANTS[variant]] = 0
     for value in (expected, actual):
         for key in ('run_dir', 'run_metadata', 'log_dir', 'checkpoint_dir'):
             value.pop(key, None)
@@ -48,7 +49,8 @@ def check_variant_parameters(baseline: dict, config: dict, variant: str) -> None
 
 
 def variant_configs(baseline: dict, output: Path, seed: int,
-                    config_path: Path = BASE_CONFIG) -> dict[str, dict]:
+                    config_path: Path = BASE_CONFIG, *,
+                    variants: tuple[str, ...] = tuple(VARIANTS)) -> dict[str, dict]:
     """Validate current loss values before independently copying each variant."""
     if (baseline.get('loss_weights') != EXPECTED_LOSS_WEIGHTS
             or any(isinstance(value, bool) for value in baseline['loss_weights'].values())):
@@ -57,13 +59,15 @@ def variant_configs(baseline: dict, output: Path, seed: int,
     if baseline.get('model_type') != 'kgld' or baseline.get('experiment', {}).get('baseline_type'):
         raise ValueError(f'{config_path} must describe full KGLD')
     configs = {}
-    for variant, weight in VARIANTS.items():
+    for variant in variants:
         config = copy.deepcopy(baseline)
-        config['loss_weights'][weight] = 0
         for key in ('run_metadata', 'run_dir', 'log_dir', 'checkpoint_dir'):
             config.pop(key, None)
         config.setdefault('experiment', {}).pop('description', None)
-        config['experiment'].update(name=variant, loss_ablation=variant, seed=seed)
+        config['experiment'].update(name=variant, seed=seed)
+        if variant != 'full':
+            config['loss_weights'][VARIANTS[variant]] = 0
+            config['experiment']['loss_ablation'] = variant
         config['run_dir'] = str((output / variant).resolve())
         config.setdefault('logging', {}).update(log_dir=config['run_dir'], checkpoint_dir=config['run_dir'])
         config['run_metadata'] = dict(
@@ -96,18 +100,23 @@ def write_results(output: Path, results: dict) -> None:
     write_ablation_table(output, 'loss_ablation', 'Variant', rows)
 
 
-def run(output: Path, seed: int, device: str, dry_run: bool = False, *, paired: bool = False) -> None:
-    """Start fresh models sequentially; never train full or alter checkpoint selection."""
+def run(output: Path, seed: int, device: str, dry_run: bool = False, *, paired: bool = False,
+        variants: tuple[str, ...] = tuple(VARIANTS)) -> None:
+    """Train fresh variants through the ordinary checkpoint selection path."""
+    allowed = {'full', *VARIANTS} if paired else set(VARIANTS)
+    if not variants or len(set(variants)) != len(variants) or not set(variants) <= allowed:
+        raise ValueError('select distinct loss-ablation variants; full requires paired mode')
     output = output.resolve()
     config_path = PRIOR_CONFIG if paired else BASE_CONFIG
     baseline, source = read_baseline(config_path, output)
     if paired:
         baseline['model']['prior_variant'] = 'full'
-    configs = variant_configs(baseline, output, seed, config_path)
+    configs = variant_configs(baseline, output, seed, config_path, variants=variants)
     for variant, config in configs.items():
-        weight = VARIANTS[variant]
+        weight = VARIANTS.get(variant)
+        change = {} if weight is None else {weight: dict(before=baseline['loss_weights'][weight], after=0)}
         print(json.dumps(dict(variant=variant, seed=seed, output=config['run_dir'],
-            loss_change={weight: dict(before=baseline['loss_weights'][weight], after=0)},
+            loss_change=change,
             bookkeeping={key: config[key] for key in ('experiment', 'run_dir', 'logging', 'run_metadata')}),
             ensure_ascii=False, indent=2), flush=True)
     if dry_run:
@@ -167,8 +176,9 @@ def main() -> None:
     parser.add_argument('--device', choices=['cpu', 'cuda'], default='cpu')
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--paired', action='store_true', help='use the DS03 paper budget and audit training')
+    parser.add_argument('--variants', nargs='+', choices=('full', *VARIANTS), default=tuple(VARIANTS))
     args = parser.parse_args()
-    run(args.output_dir, args.seed, args.device, args.dry_run, paired=args.paired)
+    run(args.output_dir, args.seed, args.device, args.dry_run, paired=args.paired, variants=tuple(args.variants))
 
 
 if __name__ == '__main__':

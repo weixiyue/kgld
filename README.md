@@ -577,6 +577,16 @@ python -m experiments.ablation.run_loss_ablation --paired --seed 42 --device cud
 python -m experiments.comparison.report_phase7 --tables --output-dir runs/comparison/phase7_tables_rebuild
 ```
 
+Phase 8 在同一预算下配对训练 Full 与去 Spearman 变体。训练、独立重评和复算命令见
+[Phase 8 交付记录](docs/PROJECT_STATUS.md#phase-8-交付记录)。可用 Phase 4、5、7、8 的公开逐机 CSV
+重建新五对、旧五对和合并十对的表格。
+
+```bash
+python -m experiments.ablation.run_loss_ablation --paired --variants full no_spearman \
+  --seed 47 --device cuda --output-dir runs/training/kgld/phase8_v1_seed47 --dry-run
+python -m experiments.comparison.report_phase8 --tables --output-dir runs/comparison/phase8_tables_rebuild
+```
+
 轻量验证命令如下；其中实际 CPU 训练仅使用临时合成数据，每组两轮，维度/预算缩小仅作用于测试配置，
 不修改正式 YAML，不据此报告正式性能：
 
