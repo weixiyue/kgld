@@ -1,6 +1,6 @@
 # KGLD 论文修订与实验交接
 
-**2026-12-30 · Phase 8 工程验收通过，Phase 9 待执行。** 基线代码 [63d530e](https://github.com/weixiyue/kgld/tree/63d530ef6b9cb0f49db01e3174880eda34e024f8)，该版本的[历史重构记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/docs/PROJECT_STATUS.md)可追溯。
+**2026-12-30 · Phase 8 工程验收通过，Phase 9 已交付待验收。** 基线代码 [63d530e](https://github.com/weixiyue/kgld/tree/63d530ef6b9cb0f49db01e3174880eda34e024f8)，该版本的[历史重构记录](https://github.com/weixiyue/kgld/blob/63d530ef6b9cb0f49db01e3174880eda34e024f8/docs/PROJECT_STATUS.md)可追溯。
 
 **本仓库仅开展 N-CMAPSS 数据集的开发、实验与验收。** 电池研究由独立仓库管理，不在此处检索、迁移或验收。
 
@@ -25,7 +25,7 @@
 | 6 | DS03 同预算 FiLM 消融、五种子诊断及修稿证据 | 已验收 |
 | 7 | DS03 同预算损失消融与 Table IV 修订 | 已验收 |
 | 8 | DS03 新种子复核 Spearman 对精度与轨迹质量的影响，整理修稿证据 | 已验收 |
-| 9 | DS03 复用现有权重补充 H-CDE PC1 诊断，定稿对比表与论文证据 | 待执行 |
+| 9 | DS03 复用现有权重补充 H-CDE PC1 诊断，定稿对比表与论文证据 | 已交付，待验收 |
 
 后续候选与依据：[UIHAE](https://doi.org/10.1016/j.measurement.2026.120571)、[Contrastive HI](https://doi.org/10.1109/TR.2024.3397394)、[H-CDE 源码](https://github.com/EPFL-IMOS/hcde/tree/b5cfa1e069bd824ad65fc0ad427dd0e828ebf936)、[DCD-VAE](https://doi.org/10.1016/j.ress.2024.110653)。H-CDE 原文采用 DS01 短航程，迁移 DS03 须报告改动。UIHAE 仅比较 HI 模块。
 
@@ -112,6 +112,65 @@
 - 复用现有表格和绘图，服务器集中保存论文用表与图，仓库仅更新本页、必要代码测试和一份逐机增量 CSV（有新结果时）。列明重建命令，避免重复存放旧结果。按原生 HI、无标签适配、冻结表征分组，标明数据预处理、预算、seed 数及标签用途。突出 Contrastive HI、UIHAE 两种输入协议、Frame Projections 和 H-CDE，保留异常结果和限制。不同 seed 数或预处理的结果分栏，不混排评优。
 - 整理原稿 Table II–V 替换建议、十对 Spearman 敏感性及六机曲线索引。核查 Prog 统一采用稿件公式，保留离线全轨迹标准化和长航程限制。按用户提供的拒稿意见写一段可用于修稿的英文比较说明，区分近期直接对比与 NeurIPS 表征探测，标出尚未覆盖的同任务顶刊对照。不得编造出处或性能。
 - 完整 unittest，复算新增统计，确认历史输出不变。在本页新交付区记录起点、命令、证据、表图路径和未验证项。提交推送后等待验收。
+
+## Phase 9 交付记录
+
+**Phase 9 已交付，待验收。** 起始 Git SHA 为 `8ff3f58b22ea965f7dd7b8210be35c9138dc98dd`。仅评估 N-CMAPSS DS03，正式训练运行数为 0。先将已有权重、配置、五维慢状态缓存和缓存元数据的 SHA-256 锁定于 `runs/analysis/phase9_v1/plan.yaml`。四份权重均与 Phase 4 逐机表一致，四份特征缓存均可用。逐机增量见 [PHASE9_TEST_AGGREGATES.csv](PHASE9_TEST_AGGREGATES.csv)。
+
+### A. H-CDE + PC1（DS03 无标签适配）
+
+每份权重均只对 U1–5、U7–8 的 516 条 fit flight 慢状态做全局中心化 PCA，使用最大方差 PC1，关闭逐维缩放与白化。逐设备计算 PC1 与 cycle 的 Spearman 相关，七台设备等权平均后定向为正。常量相关记零，平均为零时取绝对值最大的载荷为正。四组方向均明确，fit 和 dev 方差均非零。冻结投影后对负 PC1 使用全 663 条 dev flight 拟合全局 Min–Max，438 条 test flight 仅应用该变换。HI/RUL 在映射冻结后加入评分。
+
+| Seed | 预算（更新） | PC1 解释方差比例 | Fit 等权 Spearman | Dev 反向分数 min / max | Checkpoint SHA-256 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 42 | 60 | 0.913707 | 0.999955 | −39.773428 / 19.625099 | `a667fd768f69c74ec7abf5d9d0e11f21127f0b6f6dbe160ea65d7b969fb15b1f` |
+| 43 | 60 | 0.802457 | 0.999974 | −26.884971 / 13.303888 | `da2a3a9bc22462c0eb605bc49016af60f6ec4ed2eef8d6ce50c01cf3481a6324` |
+| 44 | 60 | 0.869077 | 0.998093 | −6.283001 / 2.845780 | `5b80140ccc2f7e62e00185e58aa0385159490ce31b5341827820d6ad1c477ac0` |
+| 42 | 300 | 0.699136 | 0.999655 | −16.520960 / 9.863230 | `8de654c8a97395cfe04d1b3e5814f20bdd7ad1dfc68ca45ade2c91ce013ac78c` |
+
+| Seed | 预算（更新） | MAE | RMSE | 宏 MAE | Mon | Tren | Prog | MI |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 42 | 60 | 0.133325 | 0.174226 | 0.125719 | 0.960745 | 0.999949 | 0.800304 | 0.929009 |
+| 43 | 60 | 0.098379 | 0.126412 | 0.095284 | 0.988309 | 0.999990 | 0.820573 | 0.919918 |
+| 44 | 60 | 0.206199 | 0.270205 | 0.196133 | 0.695276 | 0.998973 | 0.494822 | 0.908245 |
+| 均值 ± 样本 SD | 60 | 0.145968 ± 0.055011 | 0.190281 ± 0.073229 | 0.139045 ± 0.051728 | 0.881444 ± 0.161814 | 0.999637 ± 0.000576 | 0.705233 ± 0.182503 | 0.919057 ± 0.010409 |
+| 42（预算敏感性） | 300 | 0.191004 | 0.236188 | 0.187661 | 0.947186 | 0.999913 | 0.767290 | 0.919261 |
+
+近乎完美的 Tren 仍伴随参考 HI 偏差。60 步三种子的 MAE 最大为 U12 的跨种子均值 0.232938；300 步 seed 42 在 U13 的 MAE 为 0.370683，单列预算敏感性。四组 test 分别有 8、4、8、20 条缩放后落在 [0,1] 之外，均保留。七台 fit 设备的相关、定向载荷、缩放参数、逐 flight 分数和公共评估 JSON 位于 `runs/comparison/phase9_v1/pc1`。逐机 MAE、RMSE、Mon、带符号 Tren、MI 与航程类别见论文目录的 `table_ii_hcde_pc1_by_unit.csv`。
+
+### B. 修稿表图
+
+论文表见 `runs/comparison/phase9_v1/paper`，图见 `runs/figures/phase9_v1`，已有表图以带路径的索引复用。表中不同 seed 数与输入协议分栏，报告预算及标签用途。Prog 统一使用稿件式 (18) `exp(−std(last HI)/mean(abs(first HI − last HI)))`。DS03 公共 X 按每机全轨迹标准化，结果限于离线；U10、U11、U13 的长航程结果单列于旧诊断和六机曲线，固定六机重复评估仍无法验证新设备或航程泛化。
+
+| 稿件项 | 替换建议与服务器产物 |
+| --- | --- |
+| Table II | 用 `table_ii_native_5_standardized.csv` 保留 Full、Hybrid AE、UIHAE 的 42–46 主表。独立列 UIHAE fit-only Min–Max 五种子（MAE 0.105257，公共协议 0.313287）和 Contrastive HI DS03 单种子（0.378508）。原单次主表保留为归档面板。H-CDE + PC1 按无标签适配补充，60 步三种子和 300 步单种子分列。 |
+| Table III | 用 `table_iii_factorial.csv` 及索引中的 Phase 6 配对差、冻结诊断替换旧消融。保留 FiLM 对分支分工的证据，条件先验的原生精度贡献保留为未定。 |
+| Table IV | 用 `table_iv_losses.csv` 和 Phase 7 配对差替换旧损失消融。保留排序对原生精度及健康表征的贡献，HSIC 稳定收益保留为未定。十对 Spearman 敏感性另列 Phase 8 的新／旧／合并表。合并 MAE 0.085087 → 0.064496，7/10 改善，Tren 和 Prog 均在 10/10 下降。原稿主模型仍为 Full。 |
+| Table V | 用 `table_v_frozen_single.csv` 分列 HI 标签辅助的冻结 OLS/Ridge，另外给出 H-CDE 慢状态三种子与 300 步敏感性。保留 Frame Projections 的 OLS R² −27.662947 和 Ridge R² −4.103718，说明 OLS 秩亏与外推异常；Contrastive HI 编码的 OLS R² 为 0.316170。 |
+| 六机曲线 | `six_unit_curve_index.csv` 索引四组原生 HI 既有图，以及新增的 H-CDE 两个预算和十对 Spearman 两个条件，共八份 U10–15 图。新四图同时保存 PDF、PNG 和来源哈希；多 seed 阴影为逐点最小／最大值。 |
+
+**English manuscript text**
+
+> On N-CMAPSS DS03, we compare scalar health indicators from adaptations of two recent journal methods, Contrastive HI (IEEE Transactions on Reliability, 2025) and UIHAE (Measurement, 2026). UIHAE is reported separately under common offline standardization and fit-only input Min–Max scaling. Frame Projections (NeurIPS 2025) is evaluated as a frozen representation with a health-labelled linear probe. We also report an unlabelled PC1 readout of H-CDE slow states (2025 preprint; Reliability Engineering & System Safety, 2027 issue) as a separate DS03 adaptation. Across the three existing 60-update checkpoints, the PC1 readout achieved a mean MAE of 0.146 with a sample standard deviation of 0.055, alongside a mean trendability of 0.9996. These results characterize the fixed offline DS03 split. A contemporary top-journal comparator evaluated end to end on the same direct HI task under matched DS03 preprocessing and training budgets remains an open comparison.
+
+英文说明依据 Phase 8 验收记录中的审稿要求，拒稿意见原文在仓库待核。来源及适配细节见 Phase 1–3、Phase 8。原文 DCD-VAE／DTC-VAE 的同任务 DS03 验证仍缺。H-CDE 的原方法为 DS01 短航程传感器预测和退化诊断，期刊为 RESS 277 (2027), 112943。 [预印本 v2](https://arxiv.org/html/2509.00639v2) · [期刊记录](https://doi.org/10.1016/j.ress.2026.112943)
+
+### C. 验证与重建
+
+- 完整 `unittest` 通过 113 项，0 失败、0 跳过（145.395 秒）。新增测试覆盖测试输入、参考标签及 validation 的隔离，PC1 符号翻转与方向平局，及零 fit 方差。
+- 24 行逐机增量共四组，每组覆盖同一六机 438 条 flight，和 Phase 4–8 合并无重复。以协方差特征分解独立复算 PC1、定向、缩放和逐 flight 得分，最大绝对差 `3.33e-16`；公开逐机统计与独立指标复算最大差 `5.55e-17`。实际缓存上改变 test 特征、HI 与 RUL 后拟合参数逐值一致，PC1 符号翻转定向后逐值一致。另按绝对首末差分母复算 110 个历史 Prog 行。
+- 独立目录重建公开增量、13 份论文 CSV 和四张 PNG，内容逐字节一致（曲线索引统一重建目录前缀）。Phase 7、8 的 50 份表也逐字节重建。核对 1,230 个锁定历史文件 SHA-256 均一致，四份新增图 PDF 均可读取。评估环境为 Python 3.11.15、NumPy 2.4.6、SciPy 1.17.1、pandas 3.0.3、scikit-learn 1.9.1、Matplotlib 3.10.9 和 PyTorch 2.5.1+cu121，在 CPU 上运行。用到的慢状态缓存均可用，本阶段未重新执行编码器推理。
+
+```bash
+export OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1
+python -m experiments.probe.evaluate_hcde_pc1 --lock
+python -m experiments.probe.evaluate_hcde_pc1
+python -m experiments.comparison.report_phase9
+python -m unittest discover -s tests -v
+```
+
+已生成的清单、评估和论文产物目录采用独立输出。复跑时可指定新的 `--plan`、`--output-dir`、`--csv` 和 `--figures-dir`，论文入口用 `--evaluation-dir` 指向对应评估产物。逐 flight、验证脚本和复算日志保存在服务器，公开仓库只增补逐机统计、代码、测试及本记录。
 
 ## Phase 8 交付记录
 

@@ -190,10 +190,10 @@ def write_test_aggregates(csv, rows):
     stats[columns].to_csv(csv, index=False, mode='x')
 
 
-def pool_hi(group):
+def pool_hi(group, *, include_mape=True):
     """Reconstruct flight-weighted errors and equal-unit trajectory metrics."""
     count = group.n.sum()
-    valid = group.mape_n.sum()
+    valid = group.mape_n.sum() if include_mape else None
     drops = group.first_hi - group.last_hi
     end_std = group.last_hi.std(ddof=0)
     return pd.Series(dict(
@@ -201,7 +201,7 @@ def pool_hi(group):
         rmse=np.sqrt(group.squared_error_sum.sum() / count),
         macro_mae=(group.abs_error_sum / group.n).mean(),
         macro_rmse=np.sqrt(group.squared_error_sum / group.n).mean(),
-        mape=100 * group.relative_error_sum.sum() / valid,
+        mape=100 * group.relative_error_sum.sum() / valid if include_mape else None,
         mon=group.monotonicity.mean(), tren=abs(group.signed_trendability.mean()),
         prog=np.exp(-end_std / drops.abs().mean()), fc=np.exp(-end_std / drops.mean()), mi=group.mi.mean(),
     ))
@@ -252,10 +252,11 @@ def tables(output, csv):
     probe_table(learned).to_csv(output / 'labelled_probe_by_seed.csv', index=False, mode='x')
 
 
-def probe_table(aggregates):
+def probe_table(aggregates, *, probe_keys=None):
     """Pool the frozen probe metrics from per-device sufficient statistics."""
     learned = aggregates[aggregates.output_type.ne('scaled_hi')]
-    probe_keys = [*MODEL_KEYS, 'branch', 'target', 'output_type']
+    if probe_keys is None:
+        probe_keys = [*MODEL_KEYS, 'branch', 'target', 'output_type']
     terms = ['n', 'abs_error_sum', 'squared_error_sum', 'target_sum', 'target_squared_sum']
     probes = learned.groupby(probe_keys)[terms].sum().reset_index()
     probes['mae'] = probes.abs_error_sum / probes.n
