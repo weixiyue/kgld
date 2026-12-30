@@ -165,14 +165,21 @@ def summarize(output, csv, jobs, labels):
     targets = condition_targets(Path('runs/kgld/config.yaml'))
     rows = pd.read_csv(output / 'diagnostics/scalar_test_aggregates.csv').to_dict('records')
     for method, variant, seed, _ in jobs:
-        directory = output / phase4.case_id(method, variant, seed)
-        case_rows, _ = phase4.hi_statistics(directory / 'hi', labels)
-        if method == 'kgld':
-            case_rows.extend(phase4.kgld_probe_statistics(
-                directory, labels, targets, case_rows[0]['checkpoint_sha256']))
-        protocol = 'fit_minmax' if variant == 'fit_minmax' else 'ds03_offline_common'
-        rows.extend(dict(method=method, variant=variant, seed=seed, protocol=protocol, **row)
-                    for row in case_rows)
+        rows.extend(case_statistics(output, method, variant, seed, labels, targets))
+    write_test_aggregates(csv, rows)
+
+
+def case_statistics(output, method, variant, seed, labels, targets):
+    directory = output / phase4.case_id(method, variant, seed)
+    rows, _ = phase4.hi_statistics(directory / 'hi', labels)
+    if method == 'kgld':
+        rows.extend(phase4.kgld_probe_statistics(
+            directory, labels, targets, rows[0]['checkpoint_sha256']))
+    protocol = 'fit_minmax' if variant == 'fit_minmax' else 'ds03_offline_common'
+    return [dict(method=method, variant=variant, seed=seed, protocol=protocol, **row) for row in rows]
+
+
+def write_test_aggregates(csv, rows):
     stats = pd.DataFrame(rows)
     for _, group in stats.groupby(['method', 'variant', 'seed', 'output_type', 'branch', 'target'], dropna=False):
         if len(group) != 6 or group.set_index('unit').n.to_dict() != phase4.TEST_COUNTS:

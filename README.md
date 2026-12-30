@@ -567,6 +567,16 @@ full 的已有结果由后续自行合并。
 损失函数使用零起始 epoch，checkpoint 保存已完成轮数；默认阶段边界 10/25 下，
 最佳 checkpoint 的 `epoch >= 26` 才属于时间约束阶段。该报告不改变最小验证重构损失选模。
 
+DS03 的 Phase 7 配对实验使用 `--paired` 读取 `config/ablation/kgld_prior.yaml`，保存逐轮采样、
+随机流和验证重构审计。正式运行的两批命令见 [Phase 7 交付记录](docs/PROJECT_STATUS.md#phase-7-交付记录)。
+已有 Phase 4、5、7 的公开逐机 CSV 即可重建 Table IV 和配对诊断。
+
+```bash
+python -m experiments.ablation.run_loss_ablation --paired --seed 42 --device cuda \
+  --output-dir runs/training/kgld/phase7_v1_seed42 --dry-run
+python -m experiments.comparison.report_phase7 --tables --output-dir runs/comparison/phase7_tables_rebuild
+```
+
 轻量验证命令如下；其中实际 CPU 训练仅使用临时合成数据，每组两轮，维度/预算缩小仅作用于测试配置，
 不修改正式 YAML，不据此报告正式性能：
 

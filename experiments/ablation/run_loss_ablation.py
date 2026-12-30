@@ -7,10 +7,12 @@ import json
 from pathlib import Path
 
 import torch
+from torch.utils.data import DataLoader
 import yaml
 
-from dataset import NCMAPSSDataset
+from dataset import NCMAPSSDataset, RecordedSampler
 from evaluate import run_evaluation
+from experiments.ablation.run_knowledge_ablation import PRIOR_CONFIG
 from models.kgld import KGLD
 import train as training
 from utils.ablation import (ABLATION_METRICS as METRICS, ablation_loaders, prepare_variant_data,
@@ -45,14 +47,15 @@ def check_variant_parameters(baseline: dict, config: dict, variant: str) -> None
         raise ValueError(f'{variant}: parameters differ beyond the designated loss weight')
 
 
-def variant_configs(baseline: dict, output: Path, seed: int) -> dict[str, dict]:
+def variant_configs(baseline: dict, output: Path, seed: int,
+                    config_path: Path = BASE_CONFIG) -> dict[str, dict]:
     """Validate current loss values before independently copying each variant."""
     if (baseline.get('loss_weights') != EXPECTED_LOSS_WEIGHTS
             or any(isinstance(value, bool) for value in baseline['loss_weights'].values())):
-        raise ValueError(f'config/kgld.yaml loss_weights mismatch: expected {EXPECTED_LOSS_WEIGHTS!r}; '
+        raise ValueError(f'{config_path} loss_weights mismatch: expected {EXPECTED_LOSS_WEIGHTS!r}; '
                          f"found {baseline.get('loss_weights')!r}")
     if baseline.get('model_type') != 'kgld' or baseline.get('experiment', {}).get('baseline_type'):
-        raise ValueError('config/kgld.yaml must describe full KGLD')
+        raise ValueError(f'{config_path} must describe full KGLD')
     configs = {}
     for variant, weight in VARIANTS.items():
         config = copy.deepcopy(baseline)
@@ -64,7 +67,7 @@ def variant_configs(baseline: dict, output: Path, seed: int) -> dict[str, dict]:
         config['run_dir'] = str((output / variant).resolve())
         config.setdefault('logging', {}).update(log_dir=config['run_dir'], checkpoint_dir=config['run_dir'])
         config['run_metadata'] = dict(
-            variant=variant, seed=seed, source_config=str(BASE_CONFIG), split_seed=42, sampler_seed=42,
+            variant=variant, seed=seed, source_config=str(config_path), split_seed=42, sampler_seed=42,
         )
         check_variant_parameters(baseline, config, variant)
         configs[variant] = config
@@ -93,11 +96,14 @@ def write_results(output: Path, results: dict) -> None:
     write_ablation_table(output, 'loss_ablation', 'Variant', rows)
 
 
-def run(output: Path, seed: int, device: str, dry_run: bool = False) -> None:
+def run(output: Path, seed: int, device: str, dry_run: bool = False, *, paired: bool = False) -> None:
     """Start fresh models sequentially; never train full or alter checkpoint selection."""
     output = output.resolve()
-    baseline, source = read_baseline(BASE_CONFIG, output)
-    configs = variant_configs(baseline, output, seed)
+    config_path = PRIOR_CONFIG if paired else BASE_CONFIG
+    baseline, source = read_baseline(config_path, output)
+    if paired:
+        baseline['model']['prior_variant'] = 'full'
+    configs = variant_configs(baseline, output, seed, config_path)
     for variant, config in configs.items():
         weight = VARIANTS[variant]
         print(json.dumps(dict(variant=variant, seed=seed, output=config['run_dir'],
@@ -116,11 +122,19 @@ def run(output: Path, seed: int, device: str, dry_run: bool = False) -> None:
         val = NCMAPSSDataset(*paths, data, split='val', val_fraction=float(data['val_split']))
         prepare_variant_data(config, data, source, train, val)
         check_variant_parameters(baseline, config, variant)
-        train_loader, val_loader = ablation_loaders(train, val, config['training'])
+        if paired:
+            if (len(train), len(val)) != (516, 147):
+                raise ValueError('paired loss ablation requires the original DS03 train/validation split')
+            sampler = RecordedSampler(train, config['training'])
+            train_loader = DataLoader(train, batch_sampler=sampler)
+            val_loader = DataLoader(val, batch_size=sampler.k * sampler.m)
+        else:
+            train_loader, val_loader = ablation_loaders(train, val, config['training'])
         seed_run(seed)
         model = KGLD(config['model'])
         run_dir = output / variant
-        result = training.train_model(model, train_loader, val_loader, config, device, run_dir=run_dir)
+        result = training.train_model(model, train_loader, val_loader, config, device,
+                                      run_dir=run_dir, audit=paired)
         actual = yaml.safe_load((run_dir / 'config.yaml').read_text(encoding='utf-8'))
         check_variant_parameters(baseline, actual, variant)
         checkpoint_path = Path(result['best_checkpoint'])
@@ -128,18 +142,21 @@ def run(output: Path, seed: int, device: str, dry_run: bool = False) -> None:
         if checkpoint['run_metadata']['variant'] != variant:
             raise ValueError('checkpoint variant differs from requested loss ablation')
         report = checkpoint_stage(checkpoint['epoch'], actual['training'], result['epochs_completed'])
-        # Enrich only this newly trained checkpoint; weights/optimizer/selected epoch stay unchanged.
-        checkpoint.update(config=actual, model_type='kgld', variant=variant, seed=seed,
-                          selection=report['selection'], checkpoint_phase=report)
-        torch.save(checkpoint, checkpoint_path)
+        if not paired:
+            # Retain the historical entry point's checkpoint metadata.
+            checkpoint.update(config=actual, model_type='kgld', variant=variant, seed=seed,
+                              selection=report['selection'], checkpoint_phase=report)
+            torch.save(checkpoint, checkpoint_path)
         del checkpoint
         reports[variant] = report
         (run_dir / 'checkpoint_report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
         print(f'{variant} selected checkpoint:', json.dumps(report), flush=True)
-        evaluated = run_evaluation(str(run_dir / 'config.yaml'), str(checkpoint_path), str(run_dir), device)
-        results[variant] = json.loads((evaluated / 'metrics.json').read_text(encoding='utf-8'))
+        if not paired:
+            evaluated = run_evaluation(str(run_dir / 'config.yaml'), str(checkpoint_path), str(run_dir), device)
+            results[variant] = json.loads((evaluated / 'metrics.json').read_text(encoding='utf-8'))
         del model, train_loader, val_loader, train, val
-    write_results(output, results)
+    if not paired:
+        write_results(output, results)
     (output / 'checkpoint_reports.json').write_text(json.dumps(reports, indent=2) + '\n', encoding='utf-8')
 
 
@@ -149,8 +166,9 @@ def main() -> None:
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--device', choices=['cpu', 'cuda'], default='cpu')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--paired', action='store_true', help='use the DS03 paper budget and audit training')
     args = parser.parse_args()
-    run(args.output_dir, args.seed, args.device, args.dry_run)
+    run(args.output_dir, args.seed, args.device, args.dry_run, paired=args.paired)
 
 
 if __name__ == '__main__':
